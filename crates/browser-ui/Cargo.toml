@@ -34,5 +34,8 @@ gtk = "0.19"
 # muda chỉ vẽ được menu trên Linux khi bật GTK 3.
 muda = { workspace = true, features = ["gtk3"] }
 
+[build-dependencies]
+winresource = "0.1"
+
 [lints]
 workspace = true

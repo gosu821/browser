@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Oxide
+GenericName=Web Browser
+GenericName[vi]=Trình duyệt web
+Comment=A lightweight web browser
+Comment[vi]=Trình duyệt web nhẹ RAM
+Exec=oxide %U
+Icon=oxide
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=oxide
+Actions=incognito;
+
+[Desktop Action incognito]
+Name=New Incognito Window
+Name[vi]=Cửa sổ ẩn danh mới
+Exec=oxide --incognito
