@@ -40,7 +40,6 @@ cargo test --workspace
 
 1. Đổi `version` trong `Cargo.toml` gốc, chạy `cargo check` để cập nhật `Cargo.lock`.
 2. Viết `packaging/release-notes/<version>.md`, rồi commit.
-3. Tạo tag `v<version>` trùng với `version` rồi đẩy tag.
-4. `.github/workflows/release.yml` biên dịch cho Windows, macOS, Linux bằng các script trong `packaging/`, tạo `SHA256SUMS.txt` và đăng lên tab Releases.
+3. Đẩy lên `main`. Thấy chưa có tag `v<version>`, `.github/workflows/release.yml` biên dịch cho Windows, macOS, Linux bằng các script trong `packaging/`, tạo `SHA256SUMS.txt`, tạo tag và đăng lên tab Releases. Không cần đẩy tag bằng tay.
 
-Chạy tay workflow trên một nhánh chỉ tạo artifact, không đăng.
+Đã có tag thì đẩy lên `main` không phát hành gì. Chạy tay workflow trên một nhánh chỉ tạo artifact, không đăng.
