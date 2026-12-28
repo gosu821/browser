@@ -3,7 +3,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap},
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -12,7 +12,7 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
     runtime::NSObjectProtocol, runtime::ProtocolObject, sel,
 };
-use objc2_foundation::{NSError, NSObject, NSString};
+use objc2_foundation::{NSError, NSObject, NSString, NSURL};
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKScriptMessage,
     WKScriptMessageHandler, WKUserContentController, WKUserScript, WKUserScriptInjectionTime,
@@ -23,7 +23,7 @@ use wry::{
     WebView, WebViewBuilder, WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtMacOS,
 };
 
-use super::HostOptions;
+use super::{HostOptions, host::FilterDirs};
 use crate::{
     AcceleratorHandler, ContentBlocker, DownloadDecision, DownloadPolicy, DownloadRequest,
     EngineError, EngineEvent, EventSink, RunAt, UserScript, ViewId,
@@ -171,14 +171,93 @@ impl RuleState {
     }
 }
 
+/// Tra bản biên dịch sẵn lần lượt trong `stores`; không kho nào có thì biên dịch vào kho cuối,
+/// kho duy nhất được ghi.
+fn load_rules(
+    state: Rc<RuleState>,
+    generation: u64,
+    blocker: ContentBlocker,
+    stores: Vec<Retained<WKContentRuleListStore>>,
+    index: usize,
+) {
+    let Some(store) = stores.get(index).cloned() else {
+        return;
+    };
+    let identifier = NSString::from_str(&blocker.revision);
+    let on_found = RcBlock::new(move |list: *mut WKContentRuleList, _error: *mut NSError| {
+        // SAFETY: WebKit truyền con trỏ hợp lệ hoặc null; `retain` xử lý cả hai.
+        if let Some(list) = unsafe { Retained::retain(list) } {
+            state.finish(generation, list);
+        } else if index + 1 < stores.len() {
+            load_rules(
+                state.clone(),
+                generation,
+                blocker.clone(),
+                stores.clone(),
+                index + 1,
+            );
+        } else {
+            compile_rules(state.clone(), generation, &blocker, &stores[index]);
+        }
+    });
+    // SAFETY: chuỗi và block đều được WebKit giữ lại tới khi tra xong.
+    unsafe {
+        store.lookUpContentRuleListForIdentifier_completionHandler(
+            Some(&identifier),
+            Some(&on_found),
+        );
+    }
+}
+
+fn compile_rules(
+    state: Rc<RuleState>,
+    generation: u64,
+    blocker: &ContentBlocker,
+    store: &WKContentRuleListStore,
+) {
+    let on_compiled = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
+        // SAFETY: WebKit truyền con trỏ hợp lệ hoặc null; `retain` xử lý cả hai.
+        if let Some(list) = unsafe { Retained::retain(list) } {
+            state.finish(generation, list);
+            return;
+        }
+        // SAFETY: như trên.
+        let reason = unsafe { error.as_ref() }
+            .map(|error| error.localizedDescription().to_string())
+            .unwrap_or_default();
+        tracing::error!(reason, "WebKit không biên dịch được bộ lọc quảng cáo");
+    });
+    // SAFETY: các chuỗi và block đều được WebKit giữ lại tới khi biên dịch xong.
+    unsafe {
+        store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+            Some(&NSString::from_str(&blocker.revision)),
+            Some(&NSString::from_str(&(blocker.webkit_rules)())),
+            Some(&on_compiled),
+        );
+    }
+}
+
+/// Kho bộ lọc tại `directory`, dành cho cửa sổ ẩn danh.
+fn rule_store_at(
+    directory: &Path,
+    mtm: MainThreadMarker,
+) -> Option<Retained<WKContentRuleListStore>> {
+    let url =
+        NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&directory.to_string_lossy()), true);
+    // SAFETY: `mtm` chứng minh ta đang ở luồng chính; `url` khác null.
+    unsafe { WKContentRuleListStore::storeWithURL(Some(&url), mtm) }
+}
+
 pub struct EngineState {
     rules: Rc<RuleState>,
+    /// Chỉ cửa sổ ẩn danh đặt; khi đó kho mặc định của WebKit chỉ được đọc.
+    private_filter_dir: Option<PathBuf>,
     user_scripts: HashMap<ViewId, InstalledScripts>,
     processes: HashMap<ViewId, u32>,
 }
 
 impl EngineState {
-    pub fn new(_filter_cache_dir: &Path, sink: &EventSink) -> Self {
+    pub(super) fn new(filter_dirs: &FilterDirs, sink: &EventSink) -> Self {
         let rules = RuleState {
             sink: sink.clone(),
             current: RefCell::default(),
@@ -187,6 +266,10 @@ impl EngineState {
         };
         Self {
             rules: Rc::new(rules),
+            private_filter_dir: filter_dirs
+                .read_only
+                .is_some()
+                .then(|| filter_dirs.writable.clone()),
             user_scripts: HashMap::new(),
             processes: HashMap::new(),
         }
@@ -236,50 +319,16 @@ impl EngineState {
             self.rules.apply(None);
             return Ok(());
         };
+        let mtm = main_thread()?;
+        let unavailable = || EngineError::Backend("không mở được kho bộ lọc của WebKit".into());
         // SAFETY: đang ở luồng chính, đã được `main_thread` kiểm chứng.
-        let store = unsafe { WKContentRuleListStore::defaultStore(main_thread()?) }
-            .ok_or_else(|| EngineError::Backend("không mở được kho bộ lọc của WebKit".into()))?;
-        let state = self.rules.clone();
-        let compile_store = store.clone();
-        let identifier = NSString::from_str(&blocker.revision);
-        let compile_identifier = identifier.clone();
-        let on_found = RcBlock::new(move |list: *mut WKContentRuleList, _error: *mut NSError| {
-            // SAFETY: WebKit truyền con trỏ hợp lệ hoặc null; `retain` xử lý cả hai.
-            if let Some(list) = unsafe { Retained::retain(list) } {
-                state.finish(generation, list);
-                return;
-            }
-            let state = state.clone();
-            let on_compiled =
-                RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
-                    // SAFETY: như trên.
-                    if let Some(list) = unsafe { Retained::retain(list) } {
-                        state.finish(generation, list);
-                        return;
-                    }
-                    // SAFETY: như trên.
-                    let reason = unsafe { error.as_ref() }
-                        .map(|error| error.localizedDescription().to_string())
-                        .unwrap_or_default();
-                    tracing::error!(reason, "WebKit không biên dịch được bộ lọc quảng cáo");
-                });
-            // SAFETY: các chuỗi và block đều được WebKit giữ lại tới khi biên dịch xong.
-            unsafe {
-                compile_store
-                    .compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-                        Some(&compile_identifier),
-                        Some(&NSString::from_str(&(blocker.webkit_rules)())),
-                        Some(&on_compiled),
-                    );
-            }
-        });
-        // SAFETY: như trên.
-        unsafe {
-            store.lookUpContentRuleListForIdentifier_completionHandler(
-                Some(&identifier),
-                Some(&on_found),
-            );
+        let shared =
+            unsafe { WKContentRuleListStore::defaultStore(mtm) }.ok_or_else(unavailable)?;
+        let mut stores = vec![shared];
+        if let Some(directory) = &self.private_filter_dir {
+            stores.push(rule_store_at(directory, mtm).ok_or_else(unavailable)?);
         }
+        load_rules(self.rules.clone(), generation, blocker, stores, 0);
         Ok(())
     }
 

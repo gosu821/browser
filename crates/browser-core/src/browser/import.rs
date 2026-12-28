@@ -23,6 +23,8 @@ impl Browser {
         path: Option<&str>,
         categories: Option<Vec<Category>>,
     ) -> Result {
+        // Luồng nhập mở thẳng cơ sở dữ liệu trên đĩa, tức là của hồ sơ chính.
+        self.ensure_not_incognito()?;
         if self.import.running {
             return Err(CoreError::ImportRunning);
         }

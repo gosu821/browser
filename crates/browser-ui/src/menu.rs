@@ -151,7 +151,11 @@ fn main_items(browser: &Browser) -> Vec<Item> {
         open_page("Tệp tải xuống\tCtrl+J", InternalPage::Downloads),
         open_page("Dấu trang\tCtrl+Shift+O", InternalPage::Bookmarks),
         open_page("Mật khẩu và tự động điền", InternalPage::Passwords),
-        open_page("Tiện ích", InternalPage::Extensions),
+    ];
+    if !browser.is_incognito() {
+        items.push(open_page("Tiện ích", InternalPage::Extensions));
+    }
+    items.extend([
         Item::Separator,
         open_page("Bộ nhớ", InternalPage::Memory),
         action("Cho mọi thẻ nền ngủ đông", Command::SuspendBackgroundTabs),
@@ -172,7 +176,7 @@ fn main_items(browser: &Browser) -> Vec<Item> {
             Command::ToggleBookmarksBar,
         ),
         Item::Separator,
-    ];
+    ]);
     if !browser.is_incognito() {
         items.push(open_page("Import 1-Click từ Chrome", InternalPage::Import));
     }

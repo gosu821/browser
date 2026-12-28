@@ -113,6 +113,10 @@ impl App {
             HostOptions {
                 web_data_dir: profile.paths.web_data.clone(),
                 filter_cache_dir: profile.paths.filter_cache(),
+                // `web_data` của ẩn danh là thư mục tạm, bị xóa khi đóng cửa sổ.
+                private_filter_dir: profile
+                    .incognito
+                    .then(|| profile.paths.web_data.join("filters")),
                 extensions_dir: (!profile.incognito).then(|| profile.paths.extensions()),
                 incognito: profile.incognito,
                 accelerators,

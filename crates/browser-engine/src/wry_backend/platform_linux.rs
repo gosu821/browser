@@ -28,7 +28,7 @@ use webkit2gtk::{
 };
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
-use super::HostOptions;
+use super::{HostOptions, host::FilterDirs};
 use crate::{
     AcceleratorHandler, ContentBlocker, DownloadDecision, DownloadPolicy, DownloadRequest,
     EngineError, EngineEvent, EventSink, Key, KeyChord, RunAt, UserScript, ViewId,
@@ -211,10 +211,15 @@ pub struct EngineState {
 }
 
 impl EngineState {
-    pub fn new(filter_cache_dir: &Path, sink: &EventSink) -> Self {
+    pub(super) fn new(filter_dirs: &FilterDirs, sink: &EventSink) -> Self {
+        let filters = FilterStore::new(
+            filter_dirs.writable.clone(),
+            filter_dirs.read_only.clone(),
+            sink.clone(),
+        );
         Self {
             views: ViewRegistry::default(),
-            filters: Rc::new(FilterStore::new(filter_cache_dir.to_owned(), sink.clone())),
+            filters: Rc::new(filters),
             processes: ProcessMap::default(),
             user_scripts: HashMap::new(),
         }
@@ -498,9 +503,13 @@ fn report_native_download(
 /// WebKit biên dịch luật thành bytecode trên đĩa rồi ánh xạ vào bộ nhớ, nên hàng chục nghìn
 /// luật chỉ tốn một vùng nhớ chia sẻ duy nhất.
 struct FilterStore {
+    /// Kho được ghi và dọn.
     directory: PathBuf,
+    /// Kho chung mà cửa sổ ẩn danh chỉ được đọc.
+    read_only_directory: Option<PathBuf>,
     sink: EventSink,
     store: RefCell<Option<StorePtr>>,
+    read_only_store: RefCell<Option<StorePtr>>,
     current: RefCell<Option<FilterPtr>>,
     managers: RefCell<HashMap<ViewId, UserContentManager>>,
     generation: Cell<u64>,
@@ -530,14 +539,53 @@ struct PendingFilter {
     generation: u64,
     identifier: CString,
     rules: Arc<dyn Fn() -> String + Send + Sync>,
+    /// Đang tra trong kho chỉ đọc; không thấy thì còn phải tra kho được ghi.
+    in_read_only: bool,
+}
+
+/// Mở kho tại `directory` ở lần gọi đầu, những lần sau trả lại kho đã mở.
+fn open_store(
+    slot: &RefCell<Option<StorePtr>>,
+    directory: &Path,
+) -> Result<*mut ffi::WebKitUserContentFilterStore, EngineError> {
+    if let Some(store) = &*slot.borrow() {
+        return Ok(store.0);
+    }
+    fs::create_dir_all(directory).map_err(|error| {
+        EngineError::Backend(format!("không tạo được {}: {error}", directory.display()))
+    })?;
+    let path = directory.to_string_lossy();
+    // SAFETY: `path` sống tới hết lời gọi; hàm trả về một GObject mới thuộc về ta.
+    let store =
+        unsafe { ffi::webkit_user_content_filter_store_new(path.as_ref().to_glib_none().0) };
+    *slot.borrow_mut() = Some(StorePtr(store));
+    Ok(store)
+}
+
+/// Tìm bản biên dịch sẵn của `pending` trong `store`, kết quả về ở [`on_loaded`].
+fn load(store: *mut ffi::WebKitUserContentFilterStore, pending: Box<PendingFilter>) {
+    let identifier = pending.identifier.as_ptr();
+    // SAFETY: `store` sống cùng `pending.owner`; `identifier` được WebKit sao chép trước khi
+    // hàm trả về; quyền sở hữu `pending` chuyển cho `on_loaded`, vốn được gọi đúng một lần.
+    unsafe {
+        ffi::webkit_user_content_filter_store_load(
+            store,
+            identifier,
+            ptr::null_mut(),
+            Some(on_loaded),
+            Box::into_raw(pending).cast(),
+        );
+    }
 }
 
 impl FilterStore {
-    fn new(directory: PathBuf, sink: EventSink) -> Self {
+    fn new(directory: PathBuf, read_only_directory: Option<PathBuf>, sink: EventSink) -> Self {
         Self {
             directory,
+            read_only_directory,
             sink,
             store: RefCell::new(None),
+            read_only_store: RefCell::new(None),
             current: RefCell::new(None),
             managers: RefCell::default(),
             generation: Cell::new(0),
@@ -556,21 +604,16 @@ impl FilterStore {
     }
 
     fn store(&self) -> Result<*mut ffi::WebKitUserContentFilterStore, EngineError> {
-        if let Some(store) = &*self.store.borrow() {
-            return Ok(store.0);
+        open_store(&self.store, &self.directory)
+    }
+
+    /// Kho chỉ đọc, nếu có. WebKit tạo thư mục khi mở kho, nên chỉ mở khi thư mục đã tồn tại.
+    fn read_only_store(&self) -> Option<*mut ffi::WebKitUserContentFilterStore> {
+        let directory = self.read_only_directory.as_deref()?;
+        if !directory.is_dir() {
+            return None;
         }
-        fs::create_dir_all(&self.directory).map_err(|error| {
-            EngineError::Backend(format!(
-                "không tạo được {}: {error}",
-                self.directory.display()
-            ))
-        })?;
-        let path = self.directory.to_string_lossy();
-        // SAFETY: `path` sống tới hết lời gọi; hàm trả về một GObject mới thuộc về ta.
-        let store =
-            unsafe { ffi::webkit_user_content_filter_store_new(path.as_ref().to_glib_none().0) };
-        *self.store.borrow_mut() = Some(StorePtr(store));
-        Ok(store)
+        open_store(&self.read_only_store, directory).ok()
     }
 
     fn replace(self: Rc<Self>, blocker: Option<ContentBlocker>) -> Result<(), EngineError> {
@@ -580,27 +623,22 @@ impl FilterStore {
             self.apply(None);
             return Ok(());
         };
-        let store = self.store()?;
         let identifier = CString::new(blocker.revision)
             .map_err(|_| EngineError::Backend("mã phiên bản bộ lọc chứa ký tự NUL".into()))?;
+        let read_only = self.read_only_store();
+        let in_read_only = read_only.is_some();
+        let store = match read_only {
+            Some(store) => store,
+            None => self.store()?,
+        };
         let pending = Box::new(PendingFilter {
             owner: self,
             generation,
             identifier,
             rules: blocker.webkit_rules,
+            in_read_only,
         });
-        let raw_identifier = pending.identifier.as_ptr();
-        // SAFETY: `identifier` được WebKit sao chép trước khi hàm trả về; quyền sở hữu
-        // `pending` chuyển cho `on_loaded`, vốn luôn được gọi đúng một lần.
-        unsafe {
-            ffi::webkit_user_content_filter_store_load(
-                store,
-                raw_identifier,
-                ptr::null_mut(),
-                Some(on_loaded),
-                Box::into_raw(pending).cast(),
-            );
-        }
+        load(store, pending);
         Ok(())
     }
 
@@ -655,8 +693,8 @@ unsafe extern "C" fn on_loaded(
     result: *mut gio_ffi::GAsyncResult,
     data: glib::ffi::gpointer,
 ) {
-    // SAFETY: `data` là `Box<PendingFilter>` do `replace` chuyển giao.
-    let pending = unsafe { Box::from_raw(data.cast::<PendingFilter>()) };
+    // SAFETY: `data` là `Box<PendingFilter>` do `load` chuyển giao.
+    let mut pending = unsafe { Box::from_raw(data.cast::<PendingFilter>()) };
     let mut error = ptr::null_mut();
     // SAFETY: `source` và `result` do chính lời gọi `load` cung cấp.
     let filter = unsafe {
@@ -668,6 +706,14 @@ unsafe extern "C" fn on_loaded(
     }
     // SAFETY: khi thất bại, `error` là một GError thuộc về ta.
     unsafe { glib::ffi::g_clear_error(&mut error) };
+    if pending.in_read_only {
+        pending.in_read_only = false;
+        match pending.owner.store() {
+            Ok(store) => load(store, pending),
+            Err(error) => tracing::error!(%error, "không mở được kho bộ lọc"),
+        }
+        return;
+    }
     glib::MainContext::default().spawn_local(compile(pending));
 }
 

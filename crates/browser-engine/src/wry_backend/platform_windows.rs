@@ -3,7 +3,6 @@
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    path::Path,
     rc::Rc,
 };
 
@@ -26,7 +25,7 @@ use windows::{
 };
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
-use super::HostOptions;
+use super::{HostOptions, host::FilterDirs};
 use crate::{
     AcceleratorHandler, ContentBlocker, DownloadDecision, DownloadPolicy, DownloadRequest,
     EngineError, EngineEvent, EventSink, Key, KeyChord, ResourceKind, ResourceRequest, UserScript,
@@ -216,7 +215,7 @@ pub struct EngineState {
 }
 
 impl EngineState {
-    pub fn new(_filter_cache_dir: &Path, sink: &EventSink) -> Self {
+    pub(super) fn new(_filter_dirs: &FilterDirs, sink: &EventSink) -> Self {
         Self {
             sink: sink.clone(),
             blocker: SharedBlocker::default(),

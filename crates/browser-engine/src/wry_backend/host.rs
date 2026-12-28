@@ -18,11 +18,40 @@ pub struct HostOptions {
     /// Nơi giữ bộ lọc quảng cáo đã biên dịch. Tách khỏi `web_data_dir` để cửa sổ ẩn danh
     /// dùng lại được thay vì biên dịch lại từ đầu.
     pub filter_cache_dir: PathBuf,
+    /// Chỉ cửa sổ ẩn danh đặt: bộ lọc biên dịch trong phiên ghi vào đây, còn
+    /// `filter_cache_dir` chỉ được đọc.
+    pub private_filter_dir: Option<PathBuf>,
     /// Thư mục chứa tiện ích đã giải nén, mỗi tiện ích một thư mục con.
     /// Chỉ WebView2 nạp trực tiếp được.
     pub extensions_dir: Option<PathBuf>,
     pub incognito: bool,
     pub accelerators: AcceleratorHandler,
+}
+
+/// Nơi một cửa sổ được đọc và được ghi bộ lọc đã biên dịch.
+#[derive(Debug, PartialEq, Eq)]
+// Windows giữ luật trong RAM nên không đọc tới.
+#[cfg_attr(windows, allow(dead_code))]
+pub(super) struct FilterDirs {
+    /// Kho chung, chỉ đọc. `None` khi cửa sổ được ghi thẳng vào kho chung.
+    pub read_only: Option<PathBuf>,
+    /// Kho duy nhất được ghi và dọn.
+    pub writable: PathBuf,
+}
+
+impl FilterDirs {
+    fn new(shared: &Path, private: Option<&Path>) -> Self {
+        match private {
+            Some(private) => Self {
+                read_only: Some(shared.to_owned()),
+                writable: private.to_owned(),
+            },
+            None => Self {
+                read_only: None,
+                writable: shared.to_owned(),
+            },
+        }
+    }
 }
 
 /// Cửa sổ native cùng mọi thứ các WebView bên trong nó dùng chung.
@@ -63,8 +92,11 @@ impl WebViewHost {
         self.container.on_webview_focus(Box::new(callback));
     }
 
-    pub fn filter_cache_dir(&self) -> &Path {
-        &self.options.filter_cache_dir
+    pub(super) fn filter_dirs(&self) -> FilterDirs {
+        FilterDirs::new(
+            &self.options.filter_cache_dir,
+            self.options.private_filter_dir.as_deref(),
+        )
     }
 
     pub fn loads_extensions(&self) -> bool {
@@ -110,5 +142,24 @@ impl From<Bounds> for Rect {
             position: LogicalPosition::new(bounds.x, bounds.y).into(),
             size: LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)).into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_normal_window_writes_the_shared_filter_store() {
+        let dirs = FilterDirs::new(Path::new("shared"), None);
+        assert_eq!(dirs.read_only, None);
+        assert_eq!(dirs.writable, Path::new("shared"));
+    }
+
+    #[test]
+    fn a_private_window_only_reads_the_shared_filter_store() {
+        let dirs = FilterDirs::new(Path::new("shared"), Some(Path::new("private")));
+        assert_eq!(dirs.read_only.as_deref(), Some(Path::new("shared")));
+        assert_eq!(dirs.writable, Path::new("private"));
     }
 }

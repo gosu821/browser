@@ -33,6 +33,8 @@ pub enum CoreError {
     WrongOrigin(String),
     #[error("tệp gửi lên không hợp lệ")]
     InvalidUpload,
+    #[error("Hãy dùng cửa sổ thường để làm việc này")]
+    IncognitoUnavailable,
 }
 
 impl CoreError {

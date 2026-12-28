@@ -90,7 +90,16 @@ impl Browser {
         Ok(())
     }
 
+    /// Cửa sổ ẩn danh dùng chung thư mục của hồ sơ chính, nên không được ghi gì vào đó.
+    pub(super) fn ensure_not_incognito(&self) -> Result {
+        if self.profile.incognito {
+            return Err(CoreError::IncognitoUnavailable);
+        }
+        Ok(())
+    }
+
     pub(super) fn install_extension(&mut self, data: &str) -> Result {
+        self.ensure_not_incognito()?;
         let bytes = BASE64_STANDARD
             .decode(data)
             .map_err(|_| CoreError::InvalidUpload)?;
@@ -133,6 +142,7 @@ impl Browser {
     }
 
     pub(super) fn set_extension_enabled(&mut self, id: &str, enabled: bool) -> Result {
+        self.ensure_not_incognito()?;
         let extension = self.find_extension(id)?;
         if self.engine.runs_extensions_natively() {
             // WebView2 nạp mọi thư mục trong `extensions`, nên tắt nghĩa là chuyển đi nơi khác.
@@ -166,6 +176,7 @@ impl Browser {
     }
 
     pub(super) fn remove_extension(&mut self, id: &str) -> Result {
+        self.ensure_not_incognito()?;
         let extension = self.find_extension(id)?;
         self.profile.store.remove_extension(id)?;
         self.extensions_changed();
