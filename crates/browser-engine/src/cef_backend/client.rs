@@ -11,19 +11,22 @@ use cef::{
     DownloadItemCallback, Frame, ImplBeforeDownloadCallback, ImplBrowser, ImplBrowserHost,
     ImplClient, ImplDevToolsMessageObserver, ImplDisplayHandler, ImplDownloadHandler,
     ImplDownloadItem, ImplDownloadItemCallback, ImplFrame, ImplKeyboardHandler,
-    ImplLifeSpanHandler, ImplLoadHandler, ImplRequest, ImplRequestHandler,
-    ImplResourceRequestHandler, KeyEvent, KeyEventType, KeyboardHandler, LifeSpanHandler,
-    LoadHandler, PopupFeatures, Registration, Request, RequestHandler, ResourceRequestHandler,
-    ResourceType, ReturnValue, TerminationStatus, WindowInfo, WindowOpenDisposition, WrapClient,
-    WrapDevToolsMessageObserver, WrapDisplayHandler, WrapDownloadHandler, WrapKeyboardHandler,
-    WrapLifeSpanHandler, WrapLoadHandler, WrapRequestHandler, WrapResourceRequestHandler,
-    rc::Rc as _, wrap_client, wrap_dev_tools_message_observer, wrap_display_handler,
-    wrap_download_handler, wrap_keyboard_handler, wrap_life_span_handler, wrap_load_handler,
-    wrap_request_handler, wrap_resource_request_handler,
+    ImplLifeSpanHandler, ImplListValue, ImplLoadHandler, ImplProcessMessage, ImplRequest,
+    ImplRequestHandler, ImplResourceRequestHandler, KeyEvent, KeyEventType, KeyboardHandler,
+    LifeSpanHandler, LoadHandler, PopupFeatures, ProcessId, ProcessMessage, Registration, Request,
+    RequestHandler, ResourceRequestHandler, ResourceType, ReturnValue, TerminationStatus,
+    WindowInfo, WindowOpenDisposition, WrapClient, WrapDevToolsMessageObserver, WrapDisplayHandler,
+    WrapDownloadHandler, WrapKeyboardHandler, WrapLifeSpanHandler, WrapLoadHandler,
+    WrapRequestHandler, WrapResourceRequestHandler, rc::Rc as _, wrap_client,
+    wrap_dev_tools_message_observer, wrap_display_handler, wrap_download_handler,
+    wrap_keyboard_handler, wrap_life_span_handler, wrap_load_handler, wrap_request_handler,
+    wrap_resource_request_handler,
 };
 use serde_json::{Value, json};
 
-use super::{BlockerSlot, OpenBrowsers, devtools_message, window::OsKeyEvent};
+use super::{
+    BlockerSlot, OpenBrowsers, app::PROCESS_ID_MESSAGE, devtools_message, window::OsKeyEvent,
+};
 use crate::{
     AcceleratorHandler, DownloadDecision, DownloadPolicy, DownloadRequest, EngineEvent, EventSink,
     Key, KeyChord, PageState, ResourceKind, ResourceRequest, ViewId, scripts,
@@ -66,6 +69,8 @@ pub struct ViewState {
     observer: RefCell<Option<Registration>>,
     /// Những tệp mà trình tải của trình duyệt đã nhận thay CEF.
     taken_over: RefCell<HashSet<u32>>,
+    /// PID do tiến trình hiển thị trang tự báo. Không đáng tin, chỉ dùng để đo RAM.
+    process_id: Cell<Option<u32>>,
 }
 
 impl ViewState {
@@ -91,7 +96,29 @@ impl ViewState {
             queries: RefCell::default(),
             observer: RefCell::default(),
             taken_over: RefCell::default(),
+            process_id: Cell::default(),
         }
+    }
+
+    pub fn process_id(&self) -> Option<u32> {
+        self.process_id.get()
+    }
+
+    /// Nhận tin nhắn báo PID; trả về `false` nếu đó không phải tin nhắn của ta.
+    fn process_reported(&self, source: ProcessId, message: Option<&mut ProcessMessage>) -> bool {
+        let Some(message) = message else {
+            return false;
+        };
+        if source != ProcessId::RENDERER || text(&message.name()) != PROCESS_ID_MESSAGE {
+            return false;
+        }
+        let pid = message.argument_list().map(|arguments| arguments.int(0));
+        if let Some(pid) = pid.and_then(|pid| u32::try_from(pid).ok())
+            && pid > 0
+        {
+            self.process_id.set(Some(pid));
+        }
+        true
     }
 
     pub fn detach(&self) {
@@ -504,6 +531,7 @@ wrap_request_handler! {
             _error_string: Option<&CefString>,
         ) {
             tracing::warn!(id = ?self.state.id, error_code, "tiến trình hiển thị trang đã dừng");
+            self.state.process_id.set(None);
             self.state.emit(EngineEvent::ProcessGone { view: self.state.id });
         }
     }
@@ -567,6 +595,7 @@ fn resource_kind(kind: ResourceType) -> ResourceKind {
 
 wrap_client! {
     struct ViewClient {
+        state: Arc<ViewState>,
         life_span: LifeSpanHandler,
         load: LoadHandler,
         display: DisplayHandler,
@@ -599,12 +628,23 @@ wrap_client! {
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(self.requests.clone())
         }
+
+        fn on_process_message_received(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> ::std::os::raw::c_int {
+            i32::from(self.state.process_reported(source_process, message))
+        }
     }
 }
 
 pub fn new(state: &Arc<ViewState>) -> Client {
     let blocking = Blocking::new(state.id, state.sink.clone(), state.blocker.clone());
     ViewClient::new(
+        state.clone(),
         LifeSpan::new(state.clone()),
         Load::new(state.clone()),
         Display::new(state.clone()),

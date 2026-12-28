@@ -475,11 +475,11 @@ impl WebEngineTrait for CefEngine {
         self.release_states();
     }
 
-    /// CEF không cho biết trang nào thuộc tiến trình nào.
-    fn process_id(&self, _view: ViewId) -> Option<u32> {
-        None
+    fn process_id(&self, view: ViewId) -> Option<u32> {
+        self.views.get(&view)?.state.process_id()
     }
 
+    /// Không cần dò: tiến trình hiển thị trang tự báo PID mỗi khi nhận trang mới.
     fn refresh_process_ids(&mut self) {}
 }
 

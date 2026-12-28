@@ -10,6 +10,7 @@ use browser_engine::{
     ContentBlocker, DownloadRequest, NavigationState, PageState, UserScript, ViewOptions,
 };
 use browser_store::{DownloadState, NewLogin};
+use memory_guard::{FILTER_LISTS, FilterLists};
 use tempfile::TempDir;
 
 use super::*;
@@ -22,6 +23,8 @@ struct FakeState {
     next: u64,
     scripts: Vec<String>,
     capture_requests: Vec<ViewId>,
+    /// View được gán tiến trình riêng, để giả lập nhiều tab chung một tiến trình.
+    pids: HashMap<ViewId, u32>,
 }
 
 struct FakeView {
@@ -152,8 +155,10 @@ impl WebEngineTrait for FakeEngine {
     fn user_agent(&self) -> Option<String> {
         Some("Oxide-Test".into())
     }
-    fn process_id(&self, _view: ViewId) -> Option<u32> {
-        Some(std::process::id())
+    fn process_id(&self, view: ViewId) -> Option<u32> {
+        // Số rất lớn để không trùng tiến trình thật nào khi đo RAM.
+        let own = u32::MAX - view.0 as u32;
+        Some(self.0.borrow().pids.get(&view).copied().unwrap_or(own))
     }
     fn refresh_process_ids(&mut self) {}
 }
@@ -172,9 +177,25 @@ impl Fixture {
 
     fn at(root: TempDir) -> Self {
         let profile = Profile::open(root.path().join("profile")).unwrap();
+        // Không để bài test tải danh sách bộ lọc từ Internet.
+        Self::with_profile(root, profile, false)
+    }
+
+    /// Bật chặn quảng cáo, với các danh sách giả còn mới để không phải ra mạng.
+    fn blocking_ads() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let profile = Profile::open(root.path().join("profile")).unwrap();
+        let lists = FilterLists::new(&profile.paths.filter_lists());
+        let text = format!("[Adblock Plus 2.0]\n{}", "! đệm\n".repeat(20_000));
+        for list in &FILTER_LISTS {
+            lists.save(list, &text).unwrap();
+        }
+        Self::with_profile(root, profile, true)
+    }
+
+    fn with_profile(root: TempDir, profile: Profile, block_ads: bool) -> Self {
         let settings = Settings {
-            // Không để bài test tải danh sách bộ lọc từ Internet.
-            block_ads: false,
+            block_ads,
             download_directory: Some(root.path().join("tai-ve").to_string_lossy().into()),
             ..Settings::default()
         };
@@ -220,6 +241,36 @@ impl Fixture {
 
     fn view_of(&self, tab: TabId) -> Option<ViewId> {
         self.browser.tabs.get(tab).unwrap().view
+    }
+
+    /// Đưa một mẫu đo, trong đó tiến trình của `tab` dùng `bytes`.
+    fn sample(&mut self, tab: TabId, bytes: u64) {
+        let view = self.view_of(tab).unwrap();
+        let pid = self.engine.process_id(view).unwrap();
+        self.browser
+            .apply_memory_sample(&memory_guard::MemorySample {
+                processes: [(pid, bytes)].into(),
+                browser_total: 200_000_000,
+            });
+    }
+
+    /// Phần `tabs` mà giao diện nhận cho một tab.
+    fn shown(&self, tab: TabId) -> serde_json::Value {
+        let sections = self.browser.sections();
+        let (_, tabs) = sections.iter().find(|(name, _)| *name == "tabs").unwrap();
+        tabs["items"][self.browser.tabs.index_of(tab).unwrap()].clone()
+    }
+
+    /// Cho tab ngủ theo yêu cầu, trang báo đang cuộn tới `scroll_y`.
+    fn suspend(&mut self, tab: TabId, scroll_y: f64) {
+        self.browser.execute(Command::SuspendTab { tab });
+        self.capture(
+            tab,
+            PageState {
+                scroll_y,
+                ..PageState::default()
+            },
+        );
     }
 
     fn capture(&mut self, tab: TabId, state: PageState) {
@@ -321,12 +372,9 @@ fn idle_tabs_sleep_and_wake_at_the_same_scroll_position() {
 
     fixture.browser.tick(Instant::now());
     assert!(fixture.engine.0.borrow().capture_requests.is_empty());
-    fixture
-        .browser
-        .apply_memory_sample(&memory_guard::MemorySample {
-            processes: [(std::process::id(), 80_000_000)].into(),
-            browser_total: 200_000_000,
-        });
+    fixture.sample(sleeper, 80_000_000);
+    assert_eq!(fixture.shown(sleeper)["memory"], 80_000_000);
+    assert_eq!(fixture.shown(sleeper)["suspended"], false);
     fixture.browser.tick(later);
     fixture.capture(
         sleeper,
@@ -339,6 +387,8 @@ fn idle_tabs_sleep_and_wake_at_the_same_scroll_position() {
     let tab = fixture.browser.tabs.get(sleeper).unwrap();
     assert!(tab.is_asleep());
     assert_eq!(tab.saved_bytes, 80_000_000);
+    assert_eq!(fixture.shown(sleeper)["saved"], 80_000_000);
+    assert_eq!(fixture.shown(sleeper)["suspended"], true);
 
     fixture
         .browser
@@ -355,7 +405,134 @@ fn idle_tabs_sleep_and_wake_at_the_same_scroll_position() {
             .unwrap()
             .contains("top: 900")
     );
-    assert_eq!(fixture.browser.tabs.get(sleeper).unwrap().saved_bytes, 0);
+    assert_eq!(fixture.shown(sleeper)["saved"], 0);
+    assert_eq!(fixture.shown(sleeper)["suspended"], false);
+}
+
+#[test]
+fn a_tab_suspended_before_any_sample_is_still_marked_suspended() {
+    let mut fixture = Fixture::new();
+    let sleeper = fixture.open("https://a.vn/");
+    fixture.open("https://b.vn/");
+    fixture.suspend(sleeper, 0.0);
+    assert_eq!(fixture.shown(sleeper)["suspended"], true);
+    assert_eq!(fixture.shown(sleeper)["saved"], 0);
+}
+
+#[test]
+fn tabs_sharing_a_process_split_its_memory() {
+    let mut fixture = Fixture::new();
+    let first = fixture.open("https://a.vn/1");
+    let second = fixture.open("https://a.vn/2");
+    fixture.open("https://b.vn/");
+    for tab in [first, second] {
+        let view = fixture.view_of(tab).unwrap();
+        fixture.engine.0.borrow_mut().pids.insert(view, u32::MAX);
+    }
+    fixture.sample(first, 80_000_000);
+    fixture.suspend(first, 0.0);
+    fixture.suspend(second, 0.0);
+    let saved: u64 = fixture.browser.tabs.iter().map(|tab| tab.saved_bytes).sum();
+    assert_eq!(saved, 80_000_000);
+}
+
+#[test]
+fn suspending_a_page_that_is_still_loading_keeps_its_scroll_position() {
+    let mut fixture = Fixture::new();
+    let sleeper = fixture.open("https://a.vn/");
+    let other = fixture.open("https://b.vn/");
+    fixture.suspend(sleeper, 900.0);
+    // Thức dậy rồi bị cho ngủ lại trước khi tải xong.
+    fixture
+        .browser
+        .execute(Command::ActivateTab { tab: sleeper });
+    fixture.browser.execute(Command::ActivateTab { tab: other });
+    fixture.suspend(sleeper, 0.0);
+
+    fixture
+        .browser
+        .execute(Command::ActivateTab { tab: sleeper });
+    fixture.finish_loading();
+    let state = fixture.engine.0.borrow();
+    assert!(state.scripts.last().unwrap().contains("top: 900"));
+}
+
+#[test]
+fn pages_wait_for_the_ad_blocker_at_startup() {
+    let mut fixture = Fixture::blocking_ads();
+    fixture.browser.start(&["https://a.vn/".into()]);
+    assert_eq!(fixture.engine.live_views(), 0);
+    let tab = fixture.browser.tabs.active().unwrap();
+    assert!(tab.loading && !tab.is_asleep());
+
+    fixture
+        .browser
+        .handle(CoreEvent::Engine(EngineEvent::ContentBlockerReady));
+    assert_eq!(fixture.engine.visible_urls(), ["https://a.vn/"]);
+}
+
+#[test]
+fn pages_load_anyway_when_the_ad_blocker_takes_too_long() {
+    let mut fixture = Fixture::blocking_ads();
+    for (url, disposition) in [
+        ("https://a.vn/", Disposition::ForegroundTab),
+        ("https://nen.vn/", Disposition::BackgroundTab),
+        ("https://dong.vn/", Disposition::BackgroundTab),
+    ] {
+        fixture.browser.execute(Command::OpenUrl {
+            url: url.into(),
+            disposition,
+        });
+    }
+    let closed = fixture.browser.tabs.at(2).map(|tab| tab.id);
+    fixture.browser.execute(Command::CloseTab { tab: closed });
+    assert_eq!(fixture.engine.live_views(), 0);
+
+    fixture.pump_until(|browser| browser.active_view().is_some());
+    assert_eq!(fixture.engine.live_views(), 2);
+    assert_eq!(fixture.engine.visible_urls(), ["https://a.vn/"]);
+}
+
+#[test]
+fn turning_the_ad_blocker_off_stops_the_waiting() {
+    let mut fixture = Fixture::blocking_ads();
+    fixture.browser.execute(Command::Navigate {
+        input: "https://a.vn/".into(),
+    });
+    assert_eq!(fixture.engine.live_views(), 0);
+    let settings = Settings {
+        block_ads: false,
+        ..fixture.browser.settings.clone()
+    };
+    fixture.browser.execute(Command::SaveSettings { settings });
+    assert_eq!(fixture.engine.visible_urls(), ["https://a.vn/"]);
+}
+
+#[test]
+fn incognito_windows_cannot_touch_the_main_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let main = root.path().join("profile");
+    let profile = Profile::open_incognito(main.clone()).unwrap();
+    let mut fixture = Fixture::with_profile(root, profile, false);
+    let refused = Effect::Toast(CoreError::IncognitoUnavailable.to_string());
+    for command in [
+        Command::InstallExtension {
+            data: "AAAA".into(),
+        },
+        Command::ImportFromChrome {
+            profile: None,
+            categories: None,
+        },
+    ] {
+        fixture.browser.execute(command);
+        assert_eq!(
+            fixture.browser.take_effects(),
+            std::slice::from_ref(&refused)
+        );
+    }
+    assert!(!main.join("extensions").exists());
+    let answer = fixture.browser.query(Query::Extensions).unwrap();
+    assert_eq!(answer["engine"], "webview");
 }
 
 #[test]
@@ -421,6 +598,9 @@ fn session_survives_a_restart_without_loading_background_tabs() {
     );
     assert_eq!(fixture.engine.visible_urls(), ["https://vnexpress.net/"]);
     assert_eq!(fixture.engine.live_views(), 1);
+    // Tab khôi phục từ phiên chưa từng tải, không phải tab bị cho ngủ đông.
+    let restored = fixture.browser.tabs.at(0).unwrap();
+    assert!(restored.is_asleep() && !restored.suspended);
 }
 
 #[test]

@@ -10,7 +10,7 @@
   --accent: #b7410e;
   --on-accent: #fff;
   --tint: #b7410e17;
-  --good: #1f7a4d;
+  --good: #17663f;
   --danger: #b3261e;
   --card: #fff;
   --radius: 8px;
@@ -80,6 +80,7 @@ header { flex: none; }
   position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 auto; width: 224px;
   min-width: 52px; height: 35px; padding: 0 8px 0 12px;
   border-radius: 9px 9px 0 0; color: var(--muted);
+  container-type: inline-size;
 }
 .tab:hover { background: var(--hover); }
 .tab[aria-selected="true"] { background: var(--surface); color: var(--text); }
@@ -99,6 +100,17 @@ header { flex: none; }
 svg.favicon { color: var(--muted); }
 .tab.asleep .favicon { opacity: .45; filter: grayscale(1); }
 .tab.asleep .tab-title { font-style: italic; }
+/* Nhãn RAM. Mặc định là kiểu gọn (dưới biểu tượng) cho tab hẹp, tab ghim và nhân không hỗ
+   trợ container query. */
+.tab-memory { position: absolute; bottom: 1px; left: 0; width: 40px; color: var(--muted); text-align: center;
+  font-size: 9px; line-height: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tab.pinned .tab-memory { right: 0; width: auto; }
+.tab.metered .tab-icon { position: relative; top: -5px; }
+/* Bề rộng đo trong phần đệm của tab: 100px ở đây là tab rộng 120px. */
+@container (min-width: 100px) {
+  .tab-memory { position: static; flex: none; width: auto; font-size: 10.5px; line-height: inherit; }
+  .tab.metered .tab-icon { top: 0; }
+}
 .spinner { flex: none; width: 16px; height: 16px; border-radius: 50%;
   border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }

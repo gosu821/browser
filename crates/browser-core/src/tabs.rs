@@ -41,6 +41,8 @@ pub struct Tab {
     pub memory_bytes: Option<u64>,
     /// RAM thu hồi được nhờ cho tab này ngủ đông.
     pub saved_bytes: u64,
+    /// Tab đã bị cho ngủ đông, khác với tab chưa từng tải (cả hai đều không có view).
+    pub suspended: bool,
     pub blocked_requests: u32,
     /// URL được gõ tay xếp hạng cao hơn trong gợi ý.
     pub was_typed: bool,
@@ -71,6 +73,7 @@ impl Tab {
             pending_suspend: None,
             memory_bytes: None,
             saved_bytes: 0,
+            suspended: false,
             blocked_requests: 0,
             was_typed: false,
             recorded_url: None,
@@ -81,9 +84,9 @@ impl Tab {
         self.location == Location::Internal(InternalPage::NewTab)
     }
 
-    /// Tab web không chiếm tiến trình nào.
+    /// Tab web không chiếm tiến trình nào. Tab đang chờ bộ chặn để tải thì không tính là ngủ.
     pub fn is_asleep(&self) -> bool {
-        self.view.is_none() && !self.crashed && self.location.web_url().is_some()
+        self.view.is_none() && !self.loading && !self.crashed && self.location.web_url().is_some()
     }
 
     /// Quên mọi thứ gắn với tiến trình vừa bị hủy.

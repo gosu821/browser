@@ -47,6 +47,7 @@ impl Browser {
                     "asleep": tab.is_asleep(),
                     "memory": tab.memory_bytes,
                     "saved": tab.saved_bytes,
+                    "suspended": tab.suspended,
                 })
             })
             .collect();
@@ -201,6 +202,7 @@ impl Browser {
             Query::Extensions => json!({
                 "extensions": store.extensions()?,
                 "native": self.engine.runs_extensions_natively(),
+                "engine": self.engine.kind().to_string(),
             }),
             Query::ChromeProfiles => json!(find_profiles()),
         })

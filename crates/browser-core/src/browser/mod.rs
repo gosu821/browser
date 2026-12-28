@@ -32,6 +32,8 @@ type Result<T = (), E = CoreError> = std::result::Result<T, E>;
 /// Nhịp kiểm tra tab nào nên ngủ đông và đo lại bộ nhớ.
 const TICK_INTERVAL: Duration = Duration::from_secs(10);
 const MAX_CACHED_ICONS: usize = 200;
+/// Thời gian tối đa hoãn tải trang lúc khởi động để chờ bộ chặn quảng cáo.
+const BLOCKER_WAIT: Duration = Duration::from_secs(3);
 
 /// Tăng lên mỗi khi dữ liệu của một trang nội bộ đổi, để trang đang mở tự hỏi lại.
 #[derive(Debug, Clone, Copy, Default, Serialize)]
@@ -89,6 +91,10 @@ pub struct Browser {
     user_scripts_stale: bool,
     /// Tab cần tải lại khi bộ lọc quảng cáo mới có hiệu lực.
     reload_when_filtered: Option<crate::TabId>,
+    /// Chỉ đúng lúc mới khởi động, khi bộ chặn quảng cáo chưa sẵn sàng.
+    waiting_for_rules: bool,
+    /// Tab chờ bộ chặn để được tải.
+    waiting_tabs: Vec<crate::TabId>,
 
     effects: Vec<Effect>,
     session: Option<SessionWriter>,
@@ -134,6 +140,8 @@ impl Browser {
             memory_total: 0,
             user_scripts_stale: true,
             reload_when_filtered: None,
+            waiting_for_rules: settings.block_ads,
+            waiting_tabs: Vec::new(),
             effects: Vec::new(),
             session,
             sink,
@@ -159,6 +167,14 @@ impl Browser {
             }
         });
         self.rebuild_block_rules();
+        if self.waiting_for_rules {
+            // Nhân hiển thị có thể biên dịch lâu hoặc lỗi mà không báo lại.
+            let sink = self.sink.clone();
+            self.spawn(async move {
+                time::sleep(BLOCKER_WAIT).await;
+                sink(CoreEvent::BlockerTimedOut);
+            });
+        }
         if !self.profile.incognito {
             if self.settings.block_ads {
                 self.update_filter_lists(false);
@@ -395,6 +411,7 @@ impl Browser {
                 Ok(())
             }
             CoreEvent::BlockRulesReady(rules) => self.apply_block_rules(*rules),
+            CoreEvent::BlockerTimedOut => self.release_waiting_tabs(),
             CoreEvent::FilterListsUpdated { failed } => {
                 self.filter_lists_updated(failed);
                 Ok(())
@@ -468,10 +485,13 @@ impl Browser {
                 self.engine.run_scheduled_work();
                 Ok(())
             }
-            EngineEvent::ContentBlockerReady => match self.reload_when_filtered.take() {
-                Some(tab) => self.reload(Some(tab), false),
-                None => Ok(()),
-            },
+            EngineEvent::ContentBlockerReady => {
+                self.release_waiting_tabs()?;
+                match self.reload_when_filtered.take() {
+                    Some(tab) => self.reload(Some(tab), false),
+                    None => Ok(()),
+                }
+            }
             EngineEvent::CredentialsSubmitted {
                 page_url,
                 username,
@@ -506,6 +526,10 @@ impl Browser {
         }
         if self.settings.block_ads && !previous.block_ads {
             self.update_filter_lists(false);
+        }
+        // Đã tắt chặn thì không còn gì để chờ.
+        if !self.settings.block_ads {
+            self.release_waiting_tabs()?;
         }
         Ok(())
     }

@@ -1,6 +1,9 @@
 //! Điều phối `memory-guard` với vòng đời của tab.
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use browser_engine::{PageState, ViewId};
 use browser_store::Settings;
@@ -51,7 +54,7 @@ impl Browser {
         self.sample_memory();
     }
 
-    fn sample_memory(&mut self) {
+    pub(super) fn sample_memory(&mut self) {
         self.engine.refresh_process_ids();
         let pids: Vec<u32> = self
             .tabs
@@ -64,11 +67,19 @@ impl Browser {
 
     pub(super) fn apply_memory_sample(&mut self, sample: &MemorySample) {
         self.memory_total = sample.browser_total;
-        for tab in self.tabs.iter_mut() {
-            tab.memory_bytes = tab
-                .view
-                .and_then(|view| self.engine.process_id(view))
-                .and_then(|pid| sample.processes.get(&pid).copied());
+        let pids: Vec<Option<u32>> = self
+            .tabs
+            .iter()
+            .map(|tab| self.engine.process_id(tab.view?))
+            .collect();
+        // Các tab chung tiến trình chia đều RAM của nó, để tổng "đã tiết kiệm" không đếm trùng.
+        let mut sharers: HashMap<u32, u64> = HashMap::new();
+        for pid in pids.iter().flatten() {
+            *sharers.entry(*pid).or_default() += 1;
+        }
+        for (tab, pid) in self.tabs.iter_mut().zip(pids) {
+            tab.memory_bytes =
+                pid.and_then(|pid| Some(sample.processes.get(&pid)? / sharers[&pid]));
         }
     }
 
@@ -117,7 +128,11 @@ impl Browser {
             return Ok(());
         }
         tab.saved_bytes = tab.memory_bytes.unwrap_or_default();
-        tab.restore = Some(state);
+        tab.suspended = true;
+        // Trang đang tải lại chưa cuộn tới chỗ cũ, nên giữ vị trí đang chờ khôi phục.
+        if !(tab.loading && tab.restore.is_some()) {
+            tab.restore = Some(state);
+        }
         tab.detach_view();
         tracing::info!(tab = tab.id.0, saved = tab.saved_bytes, "tab đã ngủ đông");
         self.engine.destroy_view(view)?;

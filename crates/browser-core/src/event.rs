@@ -14,6 +14,8 @@ pub enum CoreEvent {
     Tick,
     MemorySampled(MemorySample),
     BlockRulesReady(Box<BlockRules>),
+    /// Hết thời gian chờ bộ chặn quảng cáo lúc khởi động: cứ tải trang.
+    BlockerTimedOut,
     FilterListsUpdated {
         failed: usize,
     },

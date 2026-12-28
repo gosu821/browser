@@ -133,11 +133,16 @@ impl Browser {
     }
 
     pub(super) fn load_finished(&mut self, view: ViewId) -> Result {
+        if self.tabs.by_view(view).is_none() {
+            return Ok(());
+        }
+        // Trang trống mà nhân mở trước khi tải (CEF) không được làm mất vị trí cuộn đang chờ.
+        let has_url = self.engine.navigation_state(view)?.url.is_some();
         let Some(tab) = self.tabs.by_view_mut(view) else {
             return Ok(());
         };
         tab.loading = false;
-        let restore = tab.restore.take();
+        let restore = if has_url { tab.restore.take() } else { None };
         if let Some(script) = restore
             .as_ref()
             .and_then(memory_guard::restore_scroll_script)
@@ -148,6 +153,8 @@ impl Browser {
         self.sync_navigation(view)?;
         self.record_visit(view)?;
         self.save_session();
+        // Đo ngay để thẻ vừa tải xong hiện số RAM, không phải chờ nhịp kế tiếp.
+        self.sample_memory();
         Ok(())
     }
 

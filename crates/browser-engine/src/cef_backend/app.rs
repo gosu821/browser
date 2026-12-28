@@ -4,12 +4,17 @@ use std::{
 };
 
 use cef::{
-    App, BrowserProcessHandler, CefString, CommandLine, ImplApp, ImplBrowserProcessHandler,
-    ImplCommandLine, WrapApp, WrapBrowserProcessHandler, rc::Rc as _, wrap_app,
-    wrap_browser_process_handler,
+    App, Browser, BrowserProcessHandler, CefString, CommandLine, Frame, ImplApp,
+    ImplBrowserProcessHandler, ImplCommandLine, ImplFrame, ImplListValue, ImplProcessMessage,
+    ImplRenderProcessHandler, ProcessId, RenderProcessHandler, V8Context, WrapApp,
+    WrapBrowserProcessHandler, WrapRenderProcessHandler, process_message_create, rc::Rc as _,
+    wrap_app, wrap_browser_process_handler, wrap_render_process_handler,
 };
 
 use super::pump::Scheduler;
+
+/// Tên tin nhắn mà tiến trình hiển thị trang dùng để báo PID của nó.
+pub const PROCESS_ID_MESSAGE: &str = "oxide.process-id";
 
 const DISABLED_FEATURES: [&str; 2] = [
     // Chromium 137 trở đi mặc định bỏ qua `--load-extension`.
@@ -29,6 +34,40 @@ wrap_browser_process_handler! {
             self.scheduler.schedule(delay_ms);
         }
     }
+}
+
+// Chạy trong tiến trình hiển thị trang. CEF không cho tiến trình chính biết trang nào nằm ở
+// tiến trình nào, nên chính tiến trình đó phải báo về. Chromium đổi tiến trình khi sang website
+// khác, và ngữ cảnh mới của khung chính sẽ báo lại.
+wrap_render_process_handler! {
+    struct Renderer;
+
+    impl RenderProcessHandler {
+        fn on_context_created(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _context: Option<&mut V8Context>,
+        ) {
+            if let Some(frame) = frame.filter(|frame| frame.is_main() == 1) {
+                report_process_id(frame);
+            }
+        }
+    }
+}
+
+fn report_process_id(frame: &Frame) {
+    let Ok(pid) = i32::try_from(std::process::id()) else {
+        return;
+    };
+    let Some(mut message) = process_message_create(Some(&PROCESS_ID_MESSAGE.into())) else {
+        return;
+    };
+    let Some(arguments) = message.argument_list() else {
+        return;
+    };
+    arguments.set_int(0, pid);
+    frame.send_process_message(ProcessId::BROWSER, Some(&mut message));
 }
 
 wrap_app! {
@@ -68,6 +107,11 @@ wrap_app! {
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             self.scheduler.clone().map(ProcessHandler::new)
+        }
+
+        // Tiến trình con nhận cùng `App` này qua `execute_process`.
+        fn render_process_handler(&self) -> Option<RenderProcessHandler> {
+            Some(Renderer::new())
         }
     }
 }

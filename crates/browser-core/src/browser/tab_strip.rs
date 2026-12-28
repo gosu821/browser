@@ -96,6 +96,17 @@ impl Browser {
         let Some(url) = tab.location.web_url() else {
             return Ok(None);
         };
+        // Lúc mới khởi động, chưa tải gì cho tới khi bộ chặn quảng cáo sẵn sàng.
+        if self.waiting_for_rules {
+            tab.loading = true;
+            tab.crashed = false;
+            tab.suspended = false;
+            tab.saved_bytes = 0;
+            if !self.waiting_tabs.contains(&id) {
+                self.waiting_tabs.push(id);
+            }
+            return Ok(None);
+        }
         let view = self.engine.create_view(ViewOptions {
             url: url.to_owned(),
             bounds: self.content_bounds,
@@ -104,8 +115,31 @@ impl Browser {
         tab.view = Some(view);
         tab.loading = true;
         tab.crashed = false;
+        tab.suspended = false;
         tab.saved_bytes = 0;
         Ok(Some(view))
+    }
+
+    /// Tải các tab đã hoãn để chờ bộ chặn quảng cáo (đã sẵn sàng, đã tắt hoặc hết giờ chờ).
+    pub(super) fn release_waiting_tabs(&mut self) -> Result {
+        if !std::mem::take(&mut self.waiting_for_rules) {
+            return Ok(());
+        }
+        let waiting = std::mem::take(&mut self.waiting_tabs);
+        for &id in &waiting {
+            // Tab đã đóng thì bỏ qua.
+            let Some(tab) = self.tabs.get_mut(id) else {
+                continue;
+            };
+            tab.loading = false;
+            if let Err(error) = self.ensure_view(id) {
+                self.toast(error.to_string());
+            }
+        }
+        match self.tabs.active_id().filter(|id| waiting.contains(id)) {
+            Some(active) => self.activate(active),
+            None => Ok(()),
+        }
     }
 
     pub(super) fn activate(&mut self, id: TabId) -> Result {

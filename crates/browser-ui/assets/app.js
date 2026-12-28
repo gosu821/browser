@@ -211,6 +211,7 @@
       },
       h('span.tab-icon'),
       h('span.tab-title'),
+      h('span.tab-memory', { 'aria-hidden': 'true' }),
       h('button.tab-close', { title: 'Đóng thẻ (Ctrl+W)', 'aria-label': 'Đóng thẻ', tabIndex: -1,
         onclick: () => run('closeTab', { tab: tab.id }) }, icon('stop')),
     );
@@ -221,10 +222,20 @@
     element.classList.toggle('pinned', tab.pinned);
     element.classList.toggle('asleep', tab.asleep);
     const details = tab.asleep
-      ? tab.saved ? `Đang ngủ đông, tiết kiệm ${bytes(tab.saved)}` : 'Chưa tải'
+      ? tab.saved ? `Đang ngủ đông, tiết kiệm ${bytes(tab.saved)}` : tab.suspended ? 'Đang ngủ đông' : 'Chưa tải'
       : tab.memory ? `Đang dùng ${bytes(tab.memory)}` : '';
     element.title = [tab.title, details].filter(Boolean).join('\n');
     element.children[1].textContent = tab.title;
+
+    // Nhãn RAM: số đã tiết kiệm khi ngủ, số đang dùng khi chạy.
+    const amount = tab.asleep
+      ? tab.saved ? `−${bytes(tab.saved)}` : ''
+      : tab.memory ? bytes(tab.memory) : '';
+    const meter = element.children[2];
+    meter.textContent = amount;
+    meter.hidden = !amount;
+    meter.classList.toggle('saved', tab.asleep);
+    element.classList.toggle('metered', Boolean(amount));
 
     const source = state.icons[tab.id];
     const kind = tab.loading ? 'loading' : source ?? (tab.url.startsWith('oxide:') ? 'app' : 'globe');
@@ -861,7 +872,7 @@
   const SUPPORT = { full: ['Chạy đầy đủ', '.good'], partial: ['Chạy một phần', ''], unsupported: ['Không chạy được', '.bad'] };
 
   pages.extensions = {
-    on: ['revisions.extensions'],
+    on: ['revisions.extensions', 'window'],
     mount: (root) => {
       const list = h('.list');
       const lead = h('p.lead');
@@ -872,11 +883,17 @@
         reader.addEventListener('load', () => run('installExtension', { data: reader.result.split(',')[1] ?? '' }));
         reader.readAsDataURL(file);
       };
-      root.append(h('.sheet', {}, h('h1', {}, 'Tiện ích'), lead, h('.bar', {}, button('Cài từ tệp .crx…', () => guarded(install()))), list));
+      const actions = h('.bar', {}, button('Cài từ tệp .crx…', () => guarded(install())));
+      root.append(h('.sheet', {}, h('h1', {}, 'Tiện ích'), lead, actions, list));
       return async () => {
-        const { extensions, native } = await request('extensions');
+        const { extensions, native, engine } = await request('extensions');
+        actions.hidden = list.hidden = state.window.incognito;
+        if (state.window.incognito) {
+          lead.textContent = 'Hãy dùng cửa sổ thường để cài và quản lý tiện ích.';
+          return;
+        }
         lead.textContent = native
-          ? 'Tiện ích Chrome chạy trực tiếp trong WebView2. Thay đổi có hiệu lực sau khi khởi động lại.'
+          ? `Tiện ích Chrome chạy trực tiếp trong ${engine === 'cef' ? 'Chromium (CEF)' : 'WebView2'}. Thay đổi có hiệu lực sau khi khởi động lại.`
           : 'Trên hệ điều hành này, cầu nối tiện ích chạy content script và chrome.storage. Tiện ích cần trang nền, popup hoặc chặn mạng chỉ chạy một phần.';
         list.replaceChildren(...(extensions.length
           ? extensions.map((extension) => {
@@ -900,7 +917,7 @@
       const stats = h('.stats');
       const list = h('.list');
       root.append(h('.sheet', {}, h('h1', {}, 'Bộ nhớ'),
-        h('p.lead', {}, 'Số đo lấy từ hệ điều hành mỗi 10 giây. Thẻ cùng website có thể dùng chung một tiến trình, khi đó chúng hiện cùng một con số.'),
+        h('p.lead', {}, 'Số đo lấy từ hệ điều hành mỗi 10 giây. Thẻ cùng website có thể dùng chung một tiến trình, khi đó RAM được chia đều.'),
         stats, h('.bar', {}, button('Cho mọi thẻ nền ngủ đông', () => run('suspendBackgroundTabs'), '.primary')), list));
       const create = (tab) => h('.row', {}, h('span'), h('.main', {}, link(tab.title, tab.url), h('small')), h('span.number'),
         button('Cho ngủ đông', () => run('suspendTab', { tab: tab.id })), button('Mở', () => run('activateTab', { tab: tab.id }), '.plain'));
@@ -910,7 +927,9 @@
         main.children[0].textContent = tab.title;
         const internal = tab.url.startsWith('oxide:');
         main.children[1].textContent = internal ? 'Trang nội bộ, không cần tiến trình riêng' : tab.asleep ? 'Đang ngủ đông' : 'Đang chạy';
-        amount.textContent = tab.asleep ? (tab.saved ? `tiết kiệm ${bytes(tab.saved)}` : 'chưa tải') : internal ? '' : bytes(tab.memory);
+        amount.textContent = tab.asleep
+          ? (tab.saved ? `tiết kiệm ${bytes(tab.saved)}` : tab.suspended ? 'đang ngủ đông' : 'chưa tải')
+          : internal ? '' : bytes(tab.memory);
         amount.classList.toggle('saved', tab.asleep);
         sleep.hidden = tab.asleep || internal || tab.id === state.tabs.active;
       };
