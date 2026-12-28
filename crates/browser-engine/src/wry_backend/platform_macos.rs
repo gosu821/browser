@@ -70,6 +70,9 @@ impl Container {
         Ok(builder.build_as_child(window)?)
     }
 
+    /// Hệ điều hành này không cho chỉnh cách vẽ của từng WebView.
+    pub fn economize(&self, _webview: &WebView) {}
+
     pub fn raise(&self, window: &Window, webview: &WebView) -> Result<(), EngineError> {
         // `addSubview:` với một view đã có sẵn sẽ chuyển nó lên trên cùng.
         Ok(webview.reparent(window.ns_window().cast())?)

@@ -22,8 +22,6 @@ pub enum Query {
     RevealLogin {
         id: i64,
     },
-    /// Tài khoản và địa chỉ điền được vào trang đang mở.
-    FillOptions,
     Addresses,
     Settings,
     Extensions,

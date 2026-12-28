@@ -7,7 +7,7 @@ use std::{
 };
 
 use browser_engine::{
-    ContentBlocker, DownloadRequest, EngineError, EngineKind, NavigationState, PageState,
+    ContentBlocker, DownloadRequest, EngineError, NavigationState, PageState,
     UserScript, ViewOptions,
 };
 use browser_store::{DownloadState, NewLogin};
@@ -320,8 +320,8 @@ fn session_survives_a_restart_without_loading_background_tabs() {
     let urls: Vec<_> =
         fixture.browser.tabs.iter().map(|tab| tab.location.to_string()).collect();
     assert_eq!(urls, ["https://a.vn/", "https://b.vn/", "https://vnexpress.net/"]);
-    assert_eq!(fixture.engine.live_views(), 2);
-    assert_eq!(fixture.view_of(TabId(1)), None);
+    assert_eq!(fixture.engine.visible_urls(), ["https://vnexpress.net/"]);
+    assert_eq!(fixture.engine.live_views(), 1);
 }
 
 #[test]

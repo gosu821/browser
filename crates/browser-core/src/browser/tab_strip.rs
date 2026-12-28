@@ -2,7 +2,7 @@ use browser_engine::{ViewId, ViewOptions};
 
 use super::{Browser, Result};
 use crate::{
-    Command, Disposition, Effect, InternalPage, Location, SavedTab, Session, Tab, TabId,
+    Disposition, Effect, InternalPage, Location, SavedTab, Session, Tab, TabId,
     tabs::Position,
 };
 
@@ -188,14 +188,14 @@ impl Browser {
         self.tabs.insert(tab, position)
     }
 
-    pub(super) fn restore(&mut self, session: Session) {
+    /// Mở lại các tab của phiên trước ở trạng thái ngủ. Trả về tab đang xem lúc đó.
+    pub(super) fn restore(&mut self, session: Session) -> Option<TabId> {
         let ids: Vec<TabId> = session
             .tabs
             .into_iter()
             .map(|saved| self.insert_saved(saved, Position::End))
             .collect();
-        if let Some(active) = ids.get(session.active).or(ids.first()) {
-            self.execute(Command::ActivateTab { tab: *active });
-        }
+        ids.get(session.active).or(ids.first()).copied()
     }
+
 }

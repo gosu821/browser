@@ -1,6 +1,6 @@
 //! Trạng thái gửi cho giao diện.
 
-use browser_store::{DownloadState, now_ms};
+use browser_store::{AddressProfile, BookmarkNode, DownloadState, LoginSummary, now_ms};
 use chrome_migrator::find_profiles;
 use serde_json::{Map, Value, json};
 
@@ -179,13 +179,6 @@ impl Browser {
             Query::RevealLogin { id } => {
                 json!(store.reveal_login(&self.profile.vault, id)?.password.as_str())
             }
-            Query::FillOptions => {
-                let url = self.tabs.active().and_then(|tab| tab.location.web_url());
-                json!({
-                    "logins": url.map(|url| store.logins_for(url)).transpose()?.unwrap_or_default(),
-                    "addresses": store.address_profiles()?,
-                })
-            }
             Query::Addresses => json!({
                 "profiles": store.address_profiles()?,
                 "entries": store.autofill_entries(200)?,
@@ -204,6 +197,18 @@ impl Browser {
             }),
             Query::ChromeProfiles => json!(find_profiles()),
         })
+    }
+
+    pub fn bookmark_tree(&self) -> Result<Vec<BookmarkNode>> {
+        Ok(self.profile.store.bookmark_tree()?)
+    }
+
+    /// Tài khoản và địa chỉ điền được vào trang đang mở.
+    pub fn fill_options(&self) -> Result<(Vec<LoginSummary>, Vec<AddressProfile>)> {
+        let store = &self.profile.store;
+        let url = self.tabs.active().and_then(|tab| tab.location.web_url());
+        let logins = url.map(|url| store.logins_for(url)).transpose()?.unwrap_or_default();
+        Ok((logins, store.address_profiles()?))
     }
 
     pub fn window_title(&self) -> String {

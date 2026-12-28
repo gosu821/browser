@@ -7,6 +7,7 @@
 mod blocker;
 mod engine;
 mod error;
+mod factory;
 mod input;
 mod user_script;
 pub mod wry_backend;
@@ -18,5 +19,6 @@ pub use engine::{
     WebEngineTrait,
 };
 pub use error::EngineError;
+pub use factory::create_engine;
 pub use input::{AcceleratorHandler, Key, KeyChord};
 pub use user_script::{RunAt, UserScript};

@@ -63,6 +63,9 @@ impl Container {
         Ok(builder.build_as_child(window)?)
     }
 
+    /// Hệ điều hành này không cho chỉnh cách vẽ của từng WebView.
+    pub fn economize(&self, _webview: &WebView) {}
+
     pub fn raise(&self, _window: &Window, webview: &WebView) -> Result<(), EngineError> {
         debug_assert!(!self.parent.is_invalid());
         // SAFETY: `hwnd` là cửa sổ chứa của một WebView đang sống trên luồng này.

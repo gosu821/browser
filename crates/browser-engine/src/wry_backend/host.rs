@@ -67,6 +67,11 @@ impl WebViewHost {
         Ok(webview)
     }
 
+    /// Giảm bộ nhớ cho một WebView chỉ hiển thị giao diện đơn giản.
+    pub fn economize(&self, webview: &WebView) {
+        self.container.economize(webview);
+    }
+
     /// Đưa WebView lên trên các WebView khác cùng cửa sổ.
     pub fn raise(&self, webview: &WebView) -> Result<(), EngineError> {
         self.container.raise(&self.window, webview)

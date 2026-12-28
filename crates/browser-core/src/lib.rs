@@ -19,6 +19,8 @@ mod shortcuts;
 mod single_instance;
 mod tabs;
 
+pub use browser_store::{AddressProfile, BookmarkId, BookmarkNode, LoginSummary};
+
 pub use browser::{Browser, BrowserParts, ContentArea};
 pub use command::{Command, Disposition};
 pub use downloads::DownloadRouter;

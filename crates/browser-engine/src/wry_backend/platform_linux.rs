@@ -20,7 +20,7 @@ use gtk::{
 use tao::{platform::unix::WindowExtUnix, window::Window};
 use url::Url;
 use webkit2gtk::{
-    CacheModel, DownloadExt, NavigationPolicyDecision, NavigationPolicyDecisionExt, NavigationType,
+    CacheModel, DownloadExt, HardwareAccelerationPolicy, NavigationPolicyDecision, NavigationPolicyDecisionExt, NavigationType,
     PolicyDecisionExt, PolicyDecisionType, SettingsExt, URIRequestExt, UserContentInjectedFrames,
     UserContentManager, UserContentManagerExt, UserScript as WebKitUserScript,
     UserScriptInjectionTime, WebContextExt, WebViewExt, ffi,
@@ -77,6 +77,14 @@ impl Container {
             context.set_cache_model(CacheModel::DocumentBrowser);
         }
         Ok(webview)
+    }
+
+    /// Vẽ bằng CPU: giao diện chỉ gồm chữ và vài hình phẳng, không đáng để tiến trình của nó
+    /// giữ cả một ngữ cảnh OpenGL.
+    pub fn economize(&self, webview: &WebView) {
+        if let Some(settings) = WebViewExt::settings(&webview.webview()) {
+            settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+        }
     }
 
     pub fn raise(&self, _window: &Window, webview: &WebView) -> Result<(), EngineError> {
@@ -153,7 +161,6 @@ pub struct EngineState {
     views: ViewRegistry,
     filters: Rc<FilterStore>,
     processes: ProcessMap,
-    downloads_hooked: Cell<bool>,
 }
 
 impl EngineState {
@@ -162,7 +169,6 @@ impl EngineState {
             views: ViewRegistry::default(),
             filters: Rc::new(FilterStore::new(filter_cache_dir.to_owned(), sink.clone())),
             processes: ProcessMap::default(),
-            downloads_hooked: Cell::new(false),
         }
     }
 
@@ -179,9 +185,8 @@ impl EngineState {
             self.filters.register(id, &manager);
             install_user_scripts(&manager, scripts, sink);
         }
-        if !self.downloads_hooked.replace(true)
-            && let Some(context) = view.context()
-        {
+        if let Some(context) = view.context() {
+            disconnect_download_handlers(&context);
             hook_downloads(&context, self.views.clone(), downloads.clone(), sink.clone());
         }
         observe(id, &view, sink);
@@ -303,6 +308,30 @@ fn install_user_scripts(manager: &UserContentManager, scripts: &[UserScript], si
             &[],
             &[],
         ));
+    }
+}
+
+/// wry gắn thêm một trình xử lý tải xuống mặc định vào ngữ cảnh dùng chung với mỗi WebView
+/// được tạo. Chúng không bao giờ được gỡ, và cái đầu tiên giành quyền quyết định của ta.
+fn disconnect_download_handlers(context: &webkit2gtk::WebContext) {
+    use glib::{gobject_ffi, prelude::ObjectType, translate::IntoGlib};
+
+    // SAFETY: `context` còn sống, tên tín hiệu là chuỗi C hợp lệ, và việc gỡ một trình xử lý
+    // chỉ hủy closure mà wry đã giao cho GObject sở hữu.
+    unsafe {
+        let signal = gobject_ffi::g_signal_lookup(
+            c"download-started".as_ptr(),
+            context.type_().into_glib(),
+        );
+        gobject_ffi::g_signal_handlers_disconnect_matched(
+            context.as_ptr().cast(),
+            gobject_ffi::G_SIGNAL_MATCH_ID,
+            signal,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
     }
 }
 

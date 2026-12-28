@@ -21,6 +21,7 @@ pub struct Http {
 impl Http {
     pub fn new() -> Result<Self, CoreError> {
         // Đã có provider khác được cài thì dùng luôn cái đó.
+        #[expect(deprecated, reason = "aws-lc có thuật toán hậu lượng tử nhưng cần CMake và NASM")]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(20))

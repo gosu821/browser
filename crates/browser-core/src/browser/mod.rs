@@ -12,7 +12,7 @@ mod tests;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use browser_engine::{Bounds, EngineEvent, ViewId, WebEngineTrait};
+use browser_engine::{Bounds, EngineEvent, EngineKind, ViewId, WebEngineTrait};
 use browser_store::{Bookmark, DownloadRecord, Settings, now_ms};
 use serde::Serialize;
 use tokio::{runtime::Runtime, time};
@@ -180,20 +180,21 @@ impl Browser {
 
     /// Mở phiên làm việc trước (nếu được phép) rồi tới các URL trên dòng lệnh.
     pub fn start(&mut self, urls: &[String]) {
+        let mut previous = None;
         if !self.profile.incognito && self.settings.restore_session {
-            self.restore(Session::load(&self.profile.paths.session()));
+            previous = self.restore(Session::load(&self.profile.paths.session()));
         }
         for url in urls {
             self.open_from_outside(url);
         }
-        if self.tabs.is_empty() {
-            self.execute(Command::NewTab);
+        // Có URL trên dòng lệnh thì tab cũ cứ ngủ tiếp.
+        if self.tabs.active().is_none() {
+            self.execute(match previous {
+                Some(tab) => Command::ActivateTab { tab },
+                None => Command::NewTab,
+            });
         }
-        if self.tabs.active().is_none()
-            && let Some(first) = self.tabs.at(0).map(|tab| tab.id)
-        {
-            self.execute(Command::ActivateTab { tab: first });
-        }
+        self.save_session();
     }
 
     /// Thực hiện yêu cầu của người dùng. Lỗi được báo lên giao diện thay vì trả về: không
@@ -486,6 +487,10 @@ impl Browser {
 
     pub fn is_incognito(&self) -> bool {
         self.profile.incognito
+    }
+
+    pub fn engine_kind(&self) -> EngineKind {
+        self.engine.kind()
     }
 
     pub fn tabs(&self) -> &TabManager {
