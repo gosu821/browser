@@ -333,6 +333,8 @@
     guarded(suggest());
   });
   address.addEventListener('focus', () => setTimeout(() => address.select(), 0));
+  // Bàn phím đã sang trang web: WebKit vẫn coi ô địa chỉ là đang có tiêu điểm.
+  window.addEventListener('blur', () => address.blur());
   address.addEventListener('blur', () => {
     closeSuggestions();
     if (!edited) address.value = shownAddress();

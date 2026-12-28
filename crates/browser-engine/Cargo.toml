@@ -17,6 +17,7 @@ wry.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+libc = "0.2"
 webkit2gtk = { version = "3", features = ["v2_40"] }
 
 [target.'cfg(windows)'.dependencies]

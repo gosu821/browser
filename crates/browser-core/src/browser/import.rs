@@ -80,11 +80,10 @@ impl Browser {
             Settings { imported_from_chrome: true, ..self.profile.store.settings()? };
         self.save_settings(settings)?;
         self.search.engines = self.profile.store.search_engines()?;
-        self.user_scripts_stale = true;
+        self.extensions_changed();
         self.revisions.history += 1;
         self.revisions.logins += 1;
         self.revisions.addresses += 1;
-        self.revisions.extensions += 1;
         self.bookmarks_changed()?;
         self.save_session();
         Ok(())

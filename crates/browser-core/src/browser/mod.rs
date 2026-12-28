@@ -396,6 +396,10 @@ impl Browser {
                 Ok(())
             }
             CoreEvent::DownloadEnded { id, result } => self.download_ended(id, result),
+            CoreEvent::ExtensionsSettled => {
+                self.refresh_user_scripts();
+                Ok(())
+            }
             CoreEvent::ImportProgress(category) => {
                 self.import.current = Some(category);
                 Ok(())

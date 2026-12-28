@@ -161,6 +161,7 @@ pub struct EngineState {
     views: ViewRegistry,
     filters: Rc<FilterStore>,
     processes: ProcessMap,
+    user_scripts: HashMap<ViewId, InstalledScripts>,
 }
 
 impl EngineState {
@@ -169,6 +170,7 @@ impl EngineState {
             views: ViewRegistry::default(),
             filters: Rc::new(FilterStore::new(filter_cache_dir.to_owned(), sink.clone())),
             processes: ProcessMap::default(),
+            user_scripts: HashMap::new(),
         }
     }
 
@@ -183,7 +185,9 @@ impl EngineState {
         let view = webview.webview();
         if let Some(manager) = view.user_content_manager() {
             self.filters.register(id, &manager);
-            install_user_scripts(&manager, scripts, sink);
+            let mut installed = InstalledScripts::new(manager, sink);
+            installed.replace(scripts);
+            self.user_scripts.insert(id, installed);
         }
         if let Some(context) = view.context() {
             disconnect_download_handlers(&context);
@@ -194,6 +198,12 @@ impl EngineState {
         Ok(())
     }
 
+    pub fn set_user_scripts(&mut self, scripts: &[UserScript]) {
+        for installed in self.user_scripts.values_mut() {
+            installed.replace(scripts);
+        }
+    }
+
     pub fn view_loading(&mut self, id: ViewId) {
         self.processes.assign_new_process(id);
     }
@@ -201,6 +211,7 @@ impl EngineState {
     pub fn detach(&mut self, id: ViewId) {
         self.views.borrow_mut().remove(&id);
         self.filters.unregister(id);
+        self.user_scripts.remove(&id);
         self.processes.by_view.remove(&id);
     }
 
@@ -272,43 +283,70 @@ fn observe(id: ViewId, view: &webkit2gtk::WebView, sink: &EventSink) {
     });
 }
 
-fn install_user_scripts(manager: &UserContentManager, scripts: &[UserScript], sink: &EventSink) {
-    let worlds: BTreeSet<&str> = scripts.iter().map(|script| script.world.as_str()).collect();
-    if worlds.is_empty() {
-        return;
+/// Content script của ta trong một view, tách khỏi những script do wry cài.
+struct InstalledScripts {
+    manager: UserContentManager,
+    scripts: Vec<WebKitUserScript>,
+    worlds: BTreeSet<String>,
+}
+
+impl InstalledScripts {
+    fn new(manager: UserContentManager, sink: &EventSink) -> Self {
+        let sink = sink.clone();
+        // WebKit không cho biết tin nhắn đến từ world nào, nên cầu nối tự ghi ID tiện ích vào
+        // đầu tin nhắn. Trang web không với tới handler này vì nó chỉ tồn tại trong các world.
+        manager.connect_script_message_received(
+            Some(EXTENSION_MESSAGE_HANDLER),
+            move |_, message| {
+                let Some(text) = message.js_value().map(|value| value.to_string()) else { return };
+                if let Some((world, body)) = text.split_once('\n') {
+                    sink(EngineEvent::UserScriptMessage {
+                        world: world.to_owned(),
+                        body: body.to_owned(),
+                    });
+                }
+            },
+        );
+        Self { manager, scripts: Vec::new(), worlds: BTreeSet::new() }
     }
-    let on_message = sink.clone();
-    // WebKit không cho biết tin nhắn đến từ world nào, nên cầu nối tự ghi ID tiện ích vào
-    // đầu tin nhắn. Trang web không với tới handler này vì nó chỉ tồn tại trong các world.
-    manager.connect_script_message_received(Some(EXTENSION_MESSAGE_HANDLER), move |_, message| {
-        let Some(text) = message.js_value().map(|value| value.to_string()) else { return };
-        if let Some((world, body)) = text.split_once('\n') {
-            on_message(EngineEvent::UserScriptMessage {
-                world: world.to_owned(),
-                body: body.to_owned(),
-            });
+
+    fn replace(&mut self, scripts: &[UserScript]) {
+        for script in self.scripts.drain(..) {
+            self.manager.remove_script(&script);
         }
-    });
-    for world in worlds {
-        manager.register_script_message_handler_in_world(EXTENSION_MESSAGE_HANDLER, world);
+        let worlds: BTreeSet<String> = scripts.iter().map(|script| script.world.clone()).collect();
+        for world in self.worlds.difference(&worlds) {
+            self.manager
+                .unregister_script_message_handler_in_world(EXTENSION_MESSAGE_HANDLER, world);
+        }
+        for world in worlds.difference(&self.worlds) {
+            self.manager.register_script_message_handler_in_world(EXTENSION_MESSAGE_HANDLER, world);
+        }
+        self.worlds = worlds;
+        for script in scripts {
+            let script = to_webkit_script(script);
+            self.manager.add_script(&script);
+            self.scripts.push(script);
+        }
     }
-    for script in scripts {
-        manager.add_script(&WebKitUserScript::for_world(
-            &script.source,
-            if script.all_frames {
-                UserContentInjectedFrames::AllFrames
-            } else {
-                UserContentInjectedFrames::TopFrame
-            },
-            match script.run_at {
-                RunAt::DocumentStart => UserScriptInjectionTime::Start,
-                RunAt::DocumentEnd => UserScriptInjectionTime::End,
-            },
-            &script.world,
-            &[],
-            &[],
-        ));
-    }
+}
+
+fn to_webkit_script(script: &UserScript) -> WebKitUserScript {
+    WebKitUserScript::for_world(
+        &script.source,
+        if script.all_frames {
+            UserContentInjectedFrames::AllFrames
+        } else {
+            UserContentInjectedFrames::TopFrame
+        },
+        match script.run_at {
+            RunAt::DocumentStart => UserScriptInjectionTime::Start,
+            RunAt::DocumentEnd => UserScriptInjectionTime::End,
+        },
+        &script.world,
+        &[],
+        &[],
+    )
 }
 
 /// wry gắn thêm một trình xử lý tải xuống mặc định vào ngữ cảnh dùng chung với mỗi WebView
@@ -507,7 +545,18 @@ impl FilterStore {
             }
         }
         *self.current.borrow_mut() = filter;
+        release_free_memory();
         (self.sink)(EngineEvent::ContentBlockerReady);
+    }
+}
+
+/// Biên dịch hơn trăm nghìn luật cần cả trăm MB tạm thời, mà glibc giữ lại phần đã giải phóng
+/// để dùng tiếp. Trả nó về cho hệ điều hành vì việc này hiếm khi lặp lại.
+fn release_free_memory() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: `malloc_trim` an toàn với đa luồng và không đụng tới vùng nhớ đang dùng.
+    unsafe {
+        libc::malloc_trim(0);
     }
 }
 

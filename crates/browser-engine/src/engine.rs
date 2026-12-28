@@ -180,7 +180,7 @@ pub trait WebEngineTrait {
 
     /// Thay bộ chặn nội dung cho mọi view hiện có và về sau; `None` để tắt.
     fn set_content_blocker(&mut self, blocker: Option<ContentBlocker>) -> Result<(), EngineError>;
-    /// Thay danh sách content script; áp dụng cho các view tạo sau lời gọi này.
+    /// Thay toàn bộ content script. Có hiệu lực trên mọi view từ lần tải trang kế tiếp.
     fn set_user_scripts(&mut self, scripts: Vec<UserScript>);
 
     /// Giá trị header `Cookie` mà trang sẽ gửi tới `url`.

@@ -167,7 +167,7 @@ impl RuleState {
 
 pub struct EngineState {
     rules: Rc<RuleState>,
-    message_handlers: HashMap<ViewId, Retained<ExtensionMessageHandler>>,
+    user_scripts: HashMap<ViewId, InstalledScripts>,
     processes: HashMap<ViewId, u32>,
 }
 
@@ -181,7 +181,7 @@ impl EngineState {
         };
         Self {
             rules: Rc::new(rules),
-            message_handlers: HashMap::new(),
+            user_scripts: HashMap::new(),
             processes: HashMap::new(),
         }
     }
@@ -199,19 +199,24 @@ impl EngineState {
             // SAFETY: gọi trên luồng chính, nơi WebView sống.
             unsafe { controller.addContentRuleList(rules) };
         }
-        if !scripts.is_empty() {
-            let handler = install_user_scripts(main_thread()?, &controller, scripts, sink);
-            self.message_handlers.insert(id, handler);
-        }
+        let mut installed = InstalledScripts::new(main_thread()?, controller.clone(), sink);
+        installed.replace(scripts);
+        self.user_scripts.insert(id, installed);
         self.rules.controllers.borrow_mut().insert(id, controller);
         Ok(())
+    }
+
+    pub fn set_user_scripts(&mut self, scripts: &[UserScript]) {
+        for installed in self.user_scripts.values_mut() {
+            installed.replace(scripts);
+        }
     }
 
     pub fn view_loading(&mut self, _id: ViewId) {}
 
     pub fn detach(&mut self, id: ViewId) {
         self.rules.controllers.borrow_mut().remove(&id);
-        self.message_handlers.remove(&id);
+        self.user_scripts.remove(&id);
         self.processes.remove(&id);
     }
 
@@ -322,44 +327,80 @@ define_class!(
     }
 );
 
-fn install_user_scripts(
+/// Content script của ta trong một view, tách khỏi những script do wry cài.
+struct InstalledScripts {
     mtm: MainThreadMarker,
-    controller: &WKUserContentController,
-    scripts: &[UserScript],
-    sink: &EventSink,
-) -> Retained<ExtensionMessageHandler> {
-    let handler =
-        ExtensionMessageHandler::alloc(mtm).set_ivars(MessageHandlerIvars { sink: sink.clone() });
-    // SAFETY: `init` của NSObject luôn thành công.
-    let handler: Retained<ExtensionMessageHandler> = unsafe { msg_send![super(handler), init] };
+    controller: Retained<WKUserContentController>,
+    handler: Retained<ExtensionMessageHandler>,
+    scripts: Vec<Retained<WKUserScript>>,
+    worlds: BTreeSet<String>,
+}
 
-    let worlds: BTreeSet<&str> = scripts.iter().map(|script| script.world.as_str()).collect();
-    for world in worlds {
+impl InstalledScripts {
+    fn new(
+        mtm: MainThreadMarker,
+        controller: Retained<WKUserContentController>,
+        sink: &EventSink,
+    ) -> Self {
+        let handler = ExtensionMessageHandler::alloc(mtm)
+            .set_ivars(MessageHandlerIvars { sink: sink.clone() });
+        // SAFETY: `init` của NSObject luôn thành công.
+        let handler: Retained<ExtensionMessageHandler> = unsafe { msg_send![super(handler), init] };
+        Self { mtm, controller, handler, scripts: Vec::new(), worlds: BTreeSet::new() }
+    }
+
+    fn world(&self, name: &str) -> Retained<WKContentWorld> {
+        // SAFETY: `self.mtm` chứng minh ta đang ở luồng chính.
+        unsafe { WKContentWorld::worldWithName(&NSString::from_str(name), self.mtm) }
+    }
+
+    fn replace(&mut self, scripts: &[UserScript]) {
+        let name = NSString::from_str(EXTENSION_MESSAGE_HANDLER);
+        let worlds: BTreeSet<String> = scripts.iter().map(|script| script.world.clone()).collect();
         // SAFETY: gọi trên luồng chính, nơi WebView sống.
         unsafe {
-            controller.addScriptMessageHandler_contentWorld_name(
-                ProtocolObject::from_ref(&*handler),
-                &WKContentWorld::worldWithName(&NSString::from_str(world), mtm),
-                &NSString::from_str(EXTENSION_MESSAGE_HANDLER),
-            );
+            for world in self.worlds.difference(&worlds) {
+                self.controller
+                    .removeScriptMessageHandlerForName_contentWorld(&name, &self.world(world));
+            }
+            for world in worlds.difference(&self.worlds) {
+                self.controller.addScriptMessageHandler_contentWorld_name(
+                    ProtocolObject::from_ref(&*self.handler),
+                    &self.world(world),
+                    &name,
+                );
+            }
+            if !self.scripts.is_empty() {
+                // WebKit chỉ cho xóa tất cả, nên phải cài lại những script không phải của ta.
+                let others = self.controller.userScripts();
+                self.controller.removeAllUserScripts();
+                for script in others {
+                    if !self.scripts.contains(&script) {
+                        self.controller.addUserScript(&script);
+                    }
+                }
+            }
         }
+        self.worlds = worlds;
+        self.scripts = scripts.iter().map(|script| self.install(script)).collect();
     }
-    for script in scripts {
+
+    fn install(&self, script: &UserScript) -> Retained<WKUserScript> {
         // SAFETY: gọi trên luồng chính, nơi WebView sống.
         unsafe {
             let user_script =
                 WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
-                    WKUserScript::alloc(mtm),
+                    WKUserScript::alloc(self.mtm),
                     &NSString::from_str(&script.source),
                     match script.run_at {
                         RunAt::DocumentStart => WKUserScriptInjectionTime::AtDocumentStart,
                         RunAt::DocumentEnd => WKUserScriptInjectionTime::AtDocumentEnd,
                     },
                     !script.all_frames,
-                    &WKContentWorld::worldWithName(&NSString::from_str(&script.world), mtm),
+                    &self.world(&script.world),
                 );
-            controller.addUserScript(&user_script);
+            self.controller.addUserScript(&user_script);
+            user_script
         }
     }
-    handler
 }

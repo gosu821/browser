@@ -20,6 +20,8 @@ pub enum CoreEvent {
     NativeDownloadStarted { url: String, path: PathBuf },
     DownloadProgress(DownloadId),
     DownloadEnded { id: DownloadId, result: Result<Outcome, TransferError> },
+    /// Tiện ích đã ghi dữ liệu và đã lặng đi một lúc.
+    ExtensionsSettled,
     ImportProgress(Category),
     ImportFinished(Result<Box<ImportReport>, MigrateError>),
     /// Một tiến trình khác được mở với các URL này và nhường lại cho cửa sổ đang chạy.

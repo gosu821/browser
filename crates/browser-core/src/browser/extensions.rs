@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use browser_engine::{RunAt, UserScript};
@@ -7,9 +7,12 @@ use extension_bridge::{
     Manifest, StorageCommand, Support, analyze, content_scripts, install_crx, parse_storage_message,
 };
 use serde_json::json;
+use tokio::time;
 
 use super::{Browser, Result};
-use crate::CoreError;
+use crate::{CoreError, CoreEvent};
+
+const STORAGE_SETTLE_TIME: Duration = Duration::from_millis(300);
 
 impl Browser {
     /// Nạp lại content script của các tiện ích đang bật. Nội dung `chrome.storage` được
@@ -72,7 +75,14 @@ impl Browser {
             }
             StorageCommand::Clear { .. } => store.clear_extension_storage(id, &area),
         })?;
-        self.user_scripts_stale = true;
+        // Tiện ích thường ghi dồn dập; dựng lại script một lần sau khi chúng ghi xong.
+        if !std::mem::replace(&mut self.user_scripts_stale, true) {
+            let sink = self.sink.clone();
+            self.spawn(async move {
+                time::sleep(STORAGE_SETTLE_TIME).await;
+                sink(CoreEvent::ExtensionsSettled);
+            });
+        }
         Ok(())
     }
 
@@ -102,8 +112,9 @@ impl Browser {
         Ok(())
     }
 
-    fn extensions_changed(&mut self) {
+    pub(super) fn extensions_changed(&mut self) {
         self.user_scripts_stale = true;
+        self.refresh_user_scripts();
         self.revisions.extensions += 1;
     }
 
@@ -111,7 +122,7 @@ impl Browser {
         if self.engine.runs_extensions_natively() {
             "Khởi động lại trình duyệt để áp dụng."
         } else {
-            "Áp dụng cho các tab mở từ bây giờ."
+            "Tải lại trang để áp dụng."
         }
     }
 

@@ -199,6 +199,7 @@ impl WebEngineTrait for WryEngine {
     }
 
     fn set_user_scripts(&mut self, scripts: Vec<UserScript>) {
+        self.platform.set_user_scripts(&scripts);
         self.user_scripts = scripts;
     }
 

@@ -227,6 +227,9 @@ impl EngineState {
         Ok(())
     }
 
+    /// WebView2 tự nạp tiện ích từ thư mục của chúng.
+    pub fn set_user_scripts(&mut self, _scripts: &[UserScript]) {}
+
     pub fn view_loading(&mut self, _id: ViewId) {}
 
     pub fn detach(&mut self, id: ViewId) {
