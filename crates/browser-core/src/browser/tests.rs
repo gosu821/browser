@@ -530,6 +530,32 @@ fn logins_are_offered_saved_and_filled_only_on_their_origin() {
 }
 
 #[test]
+fn page_reports_addresses_until_autofill_is_cleared() {
+    let mut fixture = Fixture::new();
+    fixture.open("https://a.vn/");
+    let has_addresses = |fixture: &Fixture| {
+        let sections = fixture.browser.sections();
+        let (_, page) = sections.iter().find(|(name, _)| *name == "page").unwrap();
+        page["hasAddresses"] == true
+    };
+    assert!(!has_addresses(&fixture));
+
+    fixture
+        .browser
+        .profile
+        .store
+        .save_address_profile(&browser_store::AddressProfile {
+            guid: "g".into(),
+            fields: [("name".into(), "An".into())].into(),
+        })
+        .unwrap();
+    assert!(has_addresses(&fixture));
+
+    fixture.browser.execute(Command::ClearAutofill);
+    assert!(!has_addresses(&fixture));
+}
+
+#[test]
 fn history_records_each_page_once_with_its_title() {
     let mut fixture = Fixture::new();
     let tab = fixture.open("https://a.vn/#dau-trang");

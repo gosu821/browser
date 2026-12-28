@@ -86,6 +86,7 @@ impl Browser {
             "logins": url
                 .and_then(|url| store.logins_for(url).ok())
                 .map_or(0, |logins| logins.len()),
+            "hasAddresses": store.has_address_profiles().unwrap_or(false),
             "blocked": tab.blocked_requests,
             "blocksAds": self.settings.block_ads
                 && site.as_ref().is_some_and(|site| !self.settings.ad_block_exceptions.contains(site)),
@@ -187,7 +188,7 @@ impl Browser {
             }
             Query::Addresses => json!({
                 "profiles": store.address_profiles()?,
-                "entries": store.autofill_entries(200)?,
+                "entryCount": store.autofill_entry_count()?,
             }),
             Query::Settings => json!({
                 "settings": self.settings,

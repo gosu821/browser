@@ -102,6 +102,14 @@ mod tests {
     fn chrome_shortcuts_map_to_commands() {
         assert_eq!(command_for(ctrl(Key::Char('T'))), Some(Command::NewTab));
         assert_eq!(
+            command_for(ctrl(Key::Char('W'))),
+            Some(Command::CloseTab { tab: None })
+        );
+        assert_eq!(
+            command_for(plain(Key::Function(12))),
+            Some(Command::ToggleDevtools)
+        );
+        assert_eq!(
             command_for(ctrl_shift(Key::Char('T'))),
             Some(Command::ReopenClosedTab)
         );

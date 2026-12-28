@@ -4,7 +4,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{Result, Store, StoreError};
+use crate::{Result, Store, StoreError, history::like_pattern};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -128,6 +128,20 @@ impl Store {
             )
             .optional()?
             .map(BookmarkId))
+    }
+
+    /// Dấu trang web khớp tiêu đề hoặc URL, mới thêm đứng trước; mỗi URL chỉ một lần.
+    /// `favicon` luôn là `None`; cần biểu tượng thì gọi [`Store::favicon`].
+    pub fn search_bookmarks(&self, query: &str, limit: usize) -> Result<Vec<Bookmark>> {
+        // Không JOIN favicons: omnibox gọi mỗi lần gõ, dữ liệu biểu tượng sẽ phình bảng tạm.
+        let mut statement = self.connection.prepare_cached(
+            "SELECT b.id, b.parent_id, b.title, b.url, NULL, b.added_ms FROM bookmarks b
+             WHERE (b.url LIKE 'http://%' OR b.url LIKE 'https://%')
+               AND (b.title LIKE ?1 ESCAPE '\\' OR b.url LIKE ?1 ESCAPE '\\')
+             GROUP BY b.url ORDER BY MAX(b.added_ms) DESC, b.url LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![like_pattern(query), limit as i64], read)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Tìm thư mục con theo tên, tạo mới nếu chưa có.
@@ -312,6 +326,35 @@ mod tests {
             store.favicon("https://a.vn/bai/2").unwrap().as_deref(),
             Some("data:b")
         );
+    }
+
+    #[test]
+    fn search_matches_title_or_url_of_web_links_once() {
+        let store = Store::open_in_memory().unwrap();
+        let bar = RootFolder::Bar.id();
+        store.add_bookmark(bar, "Thư mục rust", None, 1).unwrap();
+        for (parent, title, url) in [
+            (bar, "Học Rust", "https://a.vn/"),
+            (RootFolder::Other.id(), "Học Rust", "https://a.vn/"),
+            (bar, "Tài liệu", "https://rust-lang.org/"),
+            (bar, "rust cục bộ", "file:///tmp/rust.html"),
+            (bar, "Giảm 50%", "https://b.vn/a_b"),
+        ] {
+            store.add_bookmark(parent, title, Some(url), 1).unwrap();
+        }
+        let urls = |query| -> Vec<String> {
+            store
+                .search_bookmarks(query, 10)
+                .unwrap()
+                .into_iter()
+                .filter_map(|bookmark| bookmark.url)
+                .collect()
+        };
+
+        assert_eq!(urls("rust"), ["https://a.vn/", "https://rust-lang.org/"]);
+        assert_eq!(urls("%"), ["https://b.vn/a_b"]);
+        assert_eq!(urls("_"), ["https://b.vn/a_b"]);
+        assert_eq!(store.search_bookmarks("rust", 1).unwrap().len(), 1);
     }
 
     #[test]

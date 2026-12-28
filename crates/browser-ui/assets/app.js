@@ -281,7 +281,7 @@
     else run('openUrl', { url: suggestion.url, disposition });
   };
 
-  const KINDS = { search: ['search', 'Tìm kiếm'], url: ['globe', ''], history: ['history', ''], openTab: ['tab', 'Chuyển sang thẻ này'] };
+  const KINDS = { search: ['search', 'Tìm kiếm'], url: ['globe', ''], bookmark: ['star', 'Dấu trang'], history: ['history', ''], openTab: ['tab', 'Chuyển sang thẻ này'] };
 
   const renderSuggestions = () => {
     const list = $('suggestions');
@@ -423,7 +423,7 @@
 
     $('zoom').hidden = page.zoom === 1;
     $('zoom').textContent = `${Math.round(page.zoom * 100)}%`;
-    $('fill').hidden = !web || !page.logins;
+    $('fill').hidden = !web || !(page.logins || page.hasAddresses);
     $('star').hidden = !web;
     $('star').classList.toggle('on', page.bookmarked);
     $('star').title = page.bookmarked ? 'Bỏ dấu trang (Ctrl+D)' : 'Lưu dấu trang (Ctrl+D)';
@@ -809,7 +809,7 @@
                 h('small', {}, Object.entries(profile.fields).filter(([key]) => key !== 'name').map(([, value]) => value).join(' · '))),
               dangerButton('Xóa', () => run('removeAddress', { guid: profile.guid }), '.plain')))
           : [empty('Chưa có địa chỉ nào')]));
-        entries.textContent = `${autofill.entries.length} giá trị biểu mẫu khác đã được nhập từ Chrome.`;
+        entries.textContent = `${autofill.entryCount} giá trị biểu mẫu khác đã được nhập từ Chrome.`;
       };
       root.append(h('.sheet', {}, h('h1', {}, 'Mật khẩu và tự động điền'), warning,
         h('.bar', {}, searchField('Tìm theo website hoặc tên tài khoản', (value) => { query = value; guarded(refresh()); }),
@@ -938,7 +938,7 @@
       let path = null;
       const start = () => run('importFromChrome', { profile: path, categories: [...chosen] });
       root.append(h('.sheet', {}, h('h1', {}, 'Chuyển từ Chrome'),
-        h('p.lead', {}, 'Dữ liệu được sao chép rồi đọc từ bản sao, nên Chrome không bị thay đổi và có thể vẫn đang mở.'), source, progress,
+        h('p.lead', {}, 'Dữ liệu được sao chép rồi đọc từ bản sao, nên Chrome không bị thay đổi và có thể vẫn đang mở; trên Windows, một số mục cần đóng Chrome hoàn toàn.'), source, progress,
         h('h2', {}, 'Nhập từ tệp'),
         h('.list', {},
           h('.row.wrap', {}, h('.main', {}, h('div', {}, 'Mật khẩu (CSV)'),

@@ -176,7 +176,7 @@ fn read_history_url(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryUrl> {
     })
 }
 
-fn like_pattern(query: &str) -> String {
+pub(crate) fn like_pattern(query: &str) -> String {
     let mut pattern = String::with_capacity(query.len() + 2);
     pattern.push('%');
     for c in query.trim().chars() {

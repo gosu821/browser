@@ -91,6 +91,7 @@ fn has_known_suffix(host: &str) -> bool {
 pub enum SuggestionKind {
     Search,
     Url,
+    Bookmark,
     History,
     OpenTab,
 }
@@ -107,6 +108,8 @@ pub struct Suggestion {
 }
 
 const MAX_SUGGESTIONS: usize = 8;
+/// Chừa chỗ cho lịch sử khi người dùng có nhiều dấu trang khớp.
+const MAX_BOOKMARKS: usize = 3;
 
 /// Các công cụ tìm kiếm đang có và công cụ mặc định.
 pub struct SearchContext {
@@ -194,6 +197,31 @@ pub fn suggest(
             url: tab.location.to_string(),
             favicon: tab.favicon.as_deref().map(str::to_owned),
             tab: Some(tab.id),
+        });
+    }
+
+    let mut bookmarks = 0;
+    for bookmark in store.search_bookmarks(input, MAX_SUGGESTIONS)? {
+        if bookmarks >= MAX_BOOKMARKS || suggestions.len() >= MAX_SUGGESTIONS {
+            break;
+        }
+        let Some(url) = bookmark.url else {
+            continue;
+        };
+        if suggestions.iter().any(|known| known.url == url) {
+            continue;
+        }
+        bookmarks += 1;
+        suggestions.push(Suggestion {
+            kind: SuggestionKind::Bookmark,
+            title: if bookmark.title.is_empty() {
+                url.clone()
+            } else {
+                bookmark.title
+            },
+            favicon: store.favicon(&url)?,
+            url,
+            tab: None,
         });
     }
 
@@ -318,5 +346,34 @@ mod tests {
             ]
         );
         assert_eq!(found[1].tab, Some(TabId(1)));
+    }
+
+    #[test]
+    fn bookmarks_are_suggested_once_even_without_visits() {
+        let store = Store::open_in_memory().unwrap();
+        let bar = browser_store::RootFolder::Bar.id();
+        store
+            .add_bookmark(bar, "Rust chưa xem", Some("https://a.vn/"), 1)
+            .unwrap();
+        store
+            .add_bookmark(bar, "Rust đã xem", Some("https://b.vn/"), 2)
+            .unwrap();
+        store
+            .record_visit("https://b.vn/", "Rust đã xem", 1, false)
+            .unwrap();
+
+        let found = suggest("rust", &context(&store), &TabManager::default(), &store).unwrap();
+        let listed: Vec<_> = found
+            .iter()
+            .skip(1)
+            .map(|suggestion| (&suggestion.kind, suggestion.url.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (&SuggestionKind::Bookmark, "https://b.vn/"),
+                (&SuggestionKind::Bookmark, "https://a.vn/")
+            ]
+        );
     }
 }

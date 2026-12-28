@@ -42,21 +42,13 @@ impl Store {
         Ok(())
     }
 
-    /// Giá trị hay dùng nhất của mỗi ô nhập liệu.
-    pub fn autofill_entries(&self, limit: usize) -> Result<Vec<AutofillEntry>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT field, value, use_count, last_used_ms FROM autofill_entries
-             ORDER BY use_count DESC, last_used_ms DESC LIMIT ?1",
-        )?;
-        let rows = statement.query_map([limit as i64], |row| {
-            Ok(AutofillEntry {
-                field: row.get(0)?,
-                value: row.get(1)?,
-                use_count: row.get(2)?,
-                last_used_ms: row.get(3)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    pub fn autofill_entry_count(&self) -> Result<usize> {
+        let count: i64 =
+            self.connection
+                .query_row("SELECT COUNT(*) FROM autofill_entries", [], |row| {
+                    row.get(0)
+                })?;
+        Ok(count as usize)
     }
 
     pub fn save_address_profile(&self, profile: &AddressProfile) -> Result<()> {
@@ -83,6 +75,13 @@ impl Store {
             })
         })
         .collect()
+    }
+
+    pub fn has_address_profiles(&self) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM address_profiles)")?
+            .query_row([], |row| row.get(0))?)
     }
 
     pub fn remove_address_profile(&self, guid: &str) -> Result<()> {
@@ -114,7 +113,9 @@ mod tests {
             guid: "g1".into(),
             fields: BTreeMap::from([("email".into(), "an@a.vn".into())]),
         };
+        assert!(!store.has_address_profiles().unwrap());
         store.save_address_profile(&profile).unwrap();
+        assert!(store.has_address_profiles().unwrap());
         assert_eq!(store.address_profiles().unwrap(), [profile]);
 
         let mut entry = AutofillEntry {
@@ -126,6 +127,28 @@ mod tests {
         store.import_autofill_entry(&entry).unwrap();
         entry.use_count = 1;
         store.import_autofill_entry(&entry).unwrap();
-        assert_eq!(store.autofill_entries(10).unwrap()[0].use_count, 3);
+        let use_count: i64 = store
+            .connection
+            .query_row("SELECT use_count FROM autofill_entries", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(use_count, 3);
+    }
+
+    #[test]
+    fn counts_every_entry() {
+        let store = Store::open_in_memory().unwrap();
+        for index in 0..201 {
+            store
+                .import_autofill_entry(&AutofillEntry {
+                    field: "email".into(),
+                    value: index.to_string(),
+                    use_count: 1,
+                    last_used_ms: 1,
+                })
+                .unwrap();
+        }
+        assert_eq!(store.autofill_entry_count().unwrap(), 201);
     }
 }
