@@ -84,17 +84,29 @@ impl Manifest {
         let mut messages = HashMap::new();
         for locale in [default, "vi"] {
             // Tên ngôn ngữ đến từ manifest, không được phép trỏ ra ngoài thư mục tiện ích.
-            if !locale.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')) {
+            if !locale
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+            {
                 continue;
             }
-            let path = directory.join("_locales").join(locale).join("messages.json");
-            let Ok(text) = fs::read_to_string(path) else { continue };
+            let path = directory
+                .join("_locales")
+                .join(locale)
+                .join("messages.json");
+            let Ok(text) = fs::read_to_string(path) else {
+                continue;
+            };
             let Ok(entries) =
                 serde_json::from_str::<HashMap<String, LocaleMessage>>(&strip_comments(&text))
             else {
                 continue;
             };
-            messages.extend(entries.into_iter().map(|(k, v)| (k.to_lowercase(), v.message)));
+            messages.extend(
+                entries
+                    .into_iter()
+                    .map(|(k, v)| (k.to_lowercase(), v.message)),
+            );
         }
         messages
     }
@@ -113,7 +125,9 @@ impl Manifest {
     }
 
     pub fn has_permission(&self, name: &str) -> bool {
-        self.permissions.iter().any(|permission| permission.as_str() == Some(name))
+        self.permissions
+            .iter()
+            .any(|permission| permission.as_str() == Some(name))
     }
 }
 
@@ -175,9 +189,18 @@ mod tests {
             "manifest.json",
             r#"{"manifest_version":3,"name":"__MSG_appName__","version":"1","description":"__MSG_desc__","default_locale":"en"}"#,
         );
-        write("_locales/en/messages.json", r#"{"appname":{"message":"Hi"},"desc":{"message":"D"}}"#);
-        write("_locales/vi/messages.json", r#"{"appName":{"message":"Chào"}}"#);
+        write(
+            "_locales/en/messages.json",
+            r#"{"appname":{"message":"Hi"},"desc":{"message":"D"}}"#,
+        );
+        write(
+            "_locales/vi/messages.json",
+            r#"{"appName":{"message":"Chào"}}"#,
+        );
         let manifest = Manifest::load(directory.path()).unwrap();
-        assert_eq!((manifest.name.as_str(), manifest.description.as_str()), ("Chào", "D"));
+        assert_eq!(
+            (manifest.name.as_str(), manifest.description.as_str()),
+            ("Chào", "D")
+        );
     }
 }

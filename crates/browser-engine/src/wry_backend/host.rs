@@ -40,7 +40,12 @@ impl WebViewHost {
     pub fn new(window: Rc<Window>, options: HostOptions) -> Result<Self, EngineError> {
         let container = platform::Container::attach(&window, &options)?;
         let context = RefCell::new(WebContext::new(Some(options.web_data_dir.clone())));
-        Ok(Self { window, container, context, options })
+        Ok(Self {
+            window,
+            container,
+            context,
+            options,
+        })
     }
 
     pub fn window(&self) -> &Window {

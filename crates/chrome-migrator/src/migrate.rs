@@ -99,7 +99,10 @@ impl Outcome {
 
 impl From<usize> for Outcome {
     fn from(imported: usize) -> Self {
-        Self { imported, ..Self::default() }
+        Self {
+            imported,
+            ..Self::default()
+        }
     }
 }
 
@@ -152,7 +155,8 @@ pub fn migrate(
                     let mut outcome = Outcome::default();
                     for name in ["Login Data", "Login Data For Account"] {
                         if let Some(file) = snapshot.database(name)? {
-                            outcome = outcome.merge(logins::import(&file, &decryptor, store, vault)?);
+                            outcome =
+                                outcome.merge(logins::import(&file, &decryptor, store, vault)?);
                         }
                     }
                     outcome
@@ -184,7 +188,10 @@ pub fn migrate(
                     if let Some(engine) = web_data::default_search_engine(&preferences) {
                         imported += usize::from(store.import_search_engine(&engine)?);
                         let settings = store.settings()?;
-                        store.save_settings(&Settings { search_engine: engine.keyword, ..settings })?;
+                        store.save_settings(&Settings {
+                            search_engine: engine.keyword,
+                            ..settings
+                        })?;
                     }
                     imported.into()
                 }
@@ -230,8 +237,7 @@ fn describe(category: Category, result: Result<Outcome>) -> CategoryReport {
                 category,
                 imported: outcome.imported,
                 failed: outcome.failed,
-                needs_file_import: has_file_fallback
-                    && outcome.app_bound + outcome.missing_key > 0,
+                needs_file_import: has_file_fallback && outcome.app_bound + outcome.missing_key > 0,
                 message,
             }
         }
@@ -315,7 +321,11 @@ mod tests {
                  password_value BLOB, date_created INTEGER, blacklisted_by_user INTEGER);",
         );
         for (url, password, excluded) in [
-            ("https://a.vn/login", encrypt_v10_linux("bí mật".as_bytes()), false),
+            (
+                "https://a.vn/login",
+                encrypt_v10_linux("bí mật".as_bytes()),
+                false,
+            ),
             ("https://khoa.vn/", b"v20khong-doc-duoc".to_vec(), false),
             ("https://khong-luu.vn/", Vec::new(), true),
         ] {
@@ -334,9 +344,11 @@ mod tests {
                  samesite INTEGER, top_frame_site_key TEXT);",
         );
         let hashed = [Sha256::digest(b".a.vn").as_slice(), b"gia-tri"].concat();
-        for (name, expires, partition) in
-            [("sid", FAR_FUTURE, ""), ("cu", VISIT, ""), ("chips", FAR_FUTURE, "https://x.vn")]
-        {
+        for (name, expires, partition) in [
+            ("sid", FAR_FUTURE, ""),
+            ("cu", VISIT, ""),
+            ("chips", FAR_FUTURE, "https://x.vn"),
+        ] {
             cookies
                 .execute(
                     "INSERT INTO cookies VALUES ('.a.vn', ?1, '', ?2, '/', ?3, 1, 1, 1, ?4)",
@@ -354,8 +366,16 @@ mod tests {
              CREATE TABLE keywords (short_name TEXT, keyword TEXT, url TEXT);
              INSERT INTO keywords VALUES ('Wiki', 'wiki', 'https://vi.wikipedia.org/?s={searchTerms}');",
         );
-        fs::write(profile.join("Sessions/Session_1"), sessions::tests::sample()).unwrap();
-        fs::write(profile.join("Sessions/Session_2"), sessions::tests::build(&[])).unwrap();
+        fs::write(
+            profile.join("Sessions/Session_1"),
+            sessions::tests::sample(),
+        )
+        .unwrap();
+        fs::write(
+            profile.join("Sessions/Session_2"),
+            sessions::tests::build(&[]),
+        )
+        .unwrap();
 
         for version in ["1.9_0", "1.10_0"] {
             let directory = profile.join("Extensions").join(EXTENSION).join(version);
@@ -375,8 +395,7 @@ mod tests {
 
     fn run(root: &Path, store: &Store, vault: &Vault) -> ImportReport {
         let profile = find_profiles_in(root).remove(0);
-        let options =
-            ImportOptions {
+        let options = ImportOptions {
             categories: Category::ALL.to_vec(),
             extensions_dir: root.join("oxide/extensions"),
             native_extensions: false,
@@ -385,7 +404,11 @@ mod tests {
     }
 
     fn category(report: &ImportReport, category: Category) -> &CategoryReport {
-        report.categories.iter().find(|entry| entry.category == category).unwrap()
+        report
+            .categories
+            .iter()
+            .find(|entry| entry.category == category)
+            .unwrap()
     }
 
     #[test]
@@ -402,7 +425,13 @@ mod tests {
 
         let bar = store.bookmarks_in(RootFolder::Bar.id()).unwrap();
         assert_eq!(bar[0].added_ms, 1_704_067_200_000);
-        assert!(bar[0].favicon.as_deref().unwrap().starts_with("data:image/png;base64,"));
+        assert!(
+            bar[0]
+                .favicon
+                .as_deref()
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
         assert_eq!(store.bookmarks_in(bar[1].id).unwrap()[0].title, "B");
 
         let history = store.history("", i64::MAX, 10).unwrap();
@@ -410,24 +439,46 @@ mod tests {
         assert_eq!(history[0].visit_ms, 1_704_067_200_000);
 
         let login = store.logins_for("https://a.vn/").unwrap().remove(0);
-        assert_eq!(store.reveal_login(&vault, login.id).unwrap().password.as_str(), "bí mật");
+        assert_eq!(
+            store
+                .reveal_login(&vault, login.id)
+                .unwrap()
+                .password
+                .as_str(),
+            "bí mật"
+        );
         assert!(store.is_login_excluded("https://khong-luu.vn/").unwrap());
         let passwords = category(&report, Category::Passwords);
         assert_eq!((passwords.imported, passwords.failed), (1, 1));
         assert!(passwords.needs_file_import);
 
         assert_eq!(report.cookies.len(), 1);
-        assert_eq!((report.cookies[0].name.as_str(), report.cookies[0].value.as_str()), ("sid", "gia-tri"));
+        assert_eq!(
+            (
+                report.cookies[0].name.as_str(),
+                report.cookies[0].value.as_str()
+            ),
+            ("sid", "gia-tri")
+        );
 
         let address = store.address_profiles().unwrap().remove(0);
         assert_eq!(address.fields["name"], "Nguyễn An");
         assert_eq!(address.fields.len(), 2);
         assert_eq!(store.settings().unwrap().search_engine, "tim.vn");
-        assert!(store.search_engines().unwrap().iter().any(|engine| engine.keyword == "wiki"));
+        assert!(
+            store
+                .search_engines()
+                .unwrap()
+                .iter()
+                .any(|engine| engine.keyword == "wiki")
+        );
 
         assert_eq!(report.tabs.len(), 2);
         let extension = store.extensions().unwrap().remove(0);
-        assert_eq!((extension.version.as_str(), extension.enabled), ("1.10", true));
+        assert_eq!(
+            (extension.version.as_str(), extension.enabled),
+            ("1.10", true)
+        );
         assert_eq!(extension.support, ExtensionSupport::Partial);
         assert!(Path::new(&extension.path).join("a.js").exists());
     }

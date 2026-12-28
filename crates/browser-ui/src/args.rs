@@ -44,7 +44,10 @@ pub fn parse(
         match argument.as_str() {
             "--incognito" => options.incognito = true,
             "--engine" => {
-                options.engine = arguments.next().context("--engine cần một giá trị")?.parse()?;
+                options.engine = arguments
+                    .next()
+                    .context("--engine cần một giá trị")?
+                    .parse()?;
             }
             "-h" | "--help" => return Ok(Action::ShowHelp),
             "-V" | "--version" => return Ok(Action::ShowVersion),
@@ -63,12 +66,18 @@ mod tests {
     use super::*;
 
     fn run(arguments: &[&str], engine: Option<&str>) -> anyhow::Result<Action> {
-        parse(arguments.iter().map(|argument| (*argument).to_owned()), engine.map(str::to_owned))
+        parse(
+            arguments.iter().map(|argument| (*argument).to_owned()),
+            engine.map(str::to_owned),
+        )
     }
 
     #[test]
     fn options_and_urls_can_be_mixed() {
-        let action = run(&["a.vn", "--incognito", "--engine=webview", "b.vn"], Some("cef"));
+        let action = run(
+            &["a.vn", "--incognito", "--engine=webview", "b.vn"],
+            Some("cef"),
+        );
         let expected = Options {
             incognito: true,
             engine: EngineKind::SystemWebView,

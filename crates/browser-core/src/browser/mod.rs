@@ -19,9 +19,7 @@ use tokio::{runtime::Runtime, time};
 
 use crate::{
     Command, CoreError, CoreEvent, CoreSink, DownloadRouter, Effect, Http, InternalPage, Profile,
-    SearchContext, Session, TabManager,
-    downloads::Transfers,
-    session::SessionWriter,
+    SearchContext, Session, TabManager, downloads::Transfers, session::SessionWriter,
     single_instance,
 };
 use import::ImportStatus;
@@ -100,7 +98,14 @@ pub struct Browser {
 
 impl Browser {
     pub fn new(parts: BrowserParts) -> Result<Self> {
-        let BrowserParts { engine, profile, router, sink, runtime, http } = parts;
+        let BrowserParts {
+            engine,
+            profile,
+            router,
+            sink,
+            runtime,
+            http,
+        } = parts;
         let settings = profile.store.settings()?;
         let search = SearchContext {
             engines: profile.store.search_engines()?,
@@ -266,7 +271,8 @@ impl Browser {
             ResetZoom => self.set_zoom(1.0),
             ToggleFullscreen => {
                 self.window_fullscreen = !self.window_fullscreen;
-                self.effects.push(Effect::SetFullscreen(self.window_fullscreen));
+                self.effects
+                    .push(Effect::SetFullscreen(self.window_fullscreen));
                 Ok(())
             }
             ToggleDevtools => self.with_active_view(|engine, view| engine.toggle_devtools(view)),
@@ -275,14 +281,21 @@ impl Browser {
             ToggleBookmark => self.toggle_bookmark(),
             ToggleBookmarksBar => {
                 let show_bookmarks_bar = !self.settings.show_bookmarks_bar;
-                self.save_settings(Settings { show_bookmarks_bar, ..self.settings.clone() })
+                self.save_settings(Settings {
+                    show_bookmarks_bar,
+                    ..self.settings.clone()
+                })
             }
             AddBookmarkFolder { parent, title } => {
-                self.profile.store.add_bookmark(parent, &title, None, now_ms())?;
+                self.profile
+                    .store
+                    .add_bookmark(parent, &title, None, now_ms())?;
                 self.bookmarks_changed()
             }
             UpdateBookmark { id, title, url } => {
-                self.profile.store.update_bookmark(id, &title, url.as_deref())?;
+                self.profile
+                    .store
+                    .update_bookmark(id, &title, url.as_deref())?;
                 self.bookmarks_changed()
             }
             MoveBookmark { id, parent, index } => {
@@ -352,9 +365,10 @@ impl Browser {
             SetExtensionEnabled { id, enabled } => self.set_extension_enabled(&id, enabled),
             RemoveExtension { id } => self.remove_extension(&id),
 
-            ImportFromChrome { profile, categories } => {
-                self.import_from_chrome(profile.as_deref(), categories)
-            }
+            ImportFromChrome {
+                profile,
+                categories,
+            } => self.import_from_chrome(profile.as_deref(), categories),
             ImportPasswordsCsv { text } => self.import_passwords_csv(&text),
             ImportCookies { text } => self.import_cookies(&text),
         }
@@ -383,7 +397,12 @@ impl Browser {
                 self.filter_lists_updated(failed);
                 Ok(())
             }
-            CoreEvent::FaviconFetched { view, icon_url, page_url, icon } => {
+            CoreEvent::FaviconFetched {
+                view,
+                icon_url,
+                page_url,
+                icon,
+            } => {
                 self.cache_icon(icon_url, icon.clone());
                 self.apply_favicon(view, &page_url, icon)
             }
@@ -423,13 +442,16 @@ impl Browser {
             EngineEvent::TitleChanged { view, title } => self.title_changed(view, title),
             EngineEvent::FaviconChanged { view, url } => self.favicon_changed(view, url),
             EngineEvent::PageStateCaptured { view, state } => self.page_captured(view, state),
-            EngineEvent::NewTabRequested { opener, url, foreground } => {
-                self.page_opened_tab(opener, &url, foreground)
-            }
+            EngineEvent::NewTabRequested {
+                opener,
+                url,
+                foreground,
+            } => self.page_opened_tab(opener, &url, foreground),
             EngineEvent::FullscreenChanged { view, fullscreen } => {
                 if self.active_view() == Some(view) {
                     self.page_fullscreen = fullscreen;
-                    self.effects.push(Effect::SetFullscreen(fullscreen || self.window_fullscreen));
+                    self.effects
+                        .push(Effect::SetFullscreen(fullscreen || self.window_fullscreen));
                 }
                 Ok(())
             }
@@ -440,18 +462,17 @@ impl Browser {
                 }
                 Ok(())
             }
-            EngineEvent::ContentBlockerReady => {
-                match self.reload_when_filtered.take() {
-                    Some(tab) => self.reload(Some(tab), false),
-                    None => Ok(()),
-                }
-            }
-            EngineEvent::CredentialsSubmitted { page_url, username, password, .. } => {
-                self.offer_login(&page_url, username, password)
-            }
-            EngineEvent::UserScriptMessage { world, body } => {
-                self.extension_message(&world, &body)
-            }
+            EngineEvent::ContentBlockerReady => match self.reload_when_filtered.take() {
+                Some(tab) => self.reload(Some(tab), false),
+                None => Ok(()),
+            },
+            EngineEvent::CredentialsSubmitted {
+                page_url,
+                username,
+                password,
+                ..
+            } => self.offer_login(&page_url, username, password),
+            EngineEvent::UserScriptMessage { world, body } => self.extension_message(&world, &body),
             EngineEvent::DownloadFinished { url, path, success } => {
                 self.native_download_finished(&url, path, success)
             }
@@ -465,7 +486,9 @@ impl Browser {
         };
         self.profile.store.save_settings(&settings)?;
         let previous = std::mem::replace(&mut self.settings, settings);
-        self.search.default_keyword.clone_from(&self.settings.search_engine);
+        self.search
+            .default_keyword
+            .clone_from(&self.settings.search_engine);
         self.revisions.settings += 1;
         if previous.download_directory != self.settings.download_directory {
             self.apply_download_directory();
@@ -506,7 +529,10 @@ impl Browser {
     }
 
     pub fn content_area(&self) -> ContentArea {
-        match (self.active_view(), self.page_fullscreen || self.window_fullscreen) {
+        match (
+            self.active_view(),
+            self.page_fullscreen || self.window_fullscreen,
+        ) {
             (None, _) => ContentArea::Interface,
             (Some(_), true) => ContentArea::Fullscreen,
             (Some(_), false) => ContentArea::Page,
@@ -537,7 +563,8 @@ impl Browser {
 
     /// Trả bàn phím cho trang web. `false` nếu tab hiện tại do giao diện vẽ.
     pub fn focus_page(&mut self) -> bool {
-        self.active_view().is_some_and(|view| self.engine.focus(view).is_ok())
+        self.active_view()
+            .is_some_and(|view| self.engine.focus(view).is_ok())
     }
 
     fn save_session(&self) {

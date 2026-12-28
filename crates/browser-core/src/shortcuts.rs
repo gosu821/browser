@@ -3,19 +3,39 @@ use browser_engine::{Key, KeyChord};
 use crate::{Command, InternalPage};
 
 const fn ctrl(key: Key) -> KeyChord {
-    KeyChord { ctrl: true, shift: false, alt: false, key }
+    KeyChord {
+        ctrl: true,
+        shift: false,
+        alt: false,
+        key,
+    }
 }
 
 const fn ctrl_shift(key: Key) -> KeyChord {
-    KeyChord { ctrl: true, shift: true, alt: false, key }
+    KeyChord {
+        ctrl: true,
+        shift: true,
+        alt: false,
+        key,
+    }
 }
 
 const fn alt(key: Key) -> KeyChord {
-    KeyChord { ctrl: false, shift: false, alt: true, key }
+    KeyChord {
+        ctrl: false,
+        shift: false,
+        alt: true,
+        key,
+    }
 }
 
 const fn plain(key: Key) -> KeyChord {
-    KeyChord { ctrl: false, shift: false, alt: false, key }
+    KeyChord {
+        ctrl: false,
+        shift: false,
+        alt: false,
+        key,
+    }
 }
 
 /// Phím tắt theo Chrome. Trả về `None` thì phím được chuyển cho trang web.
@@ -32,9 +52,14 @@ pub fn command_for(chord: KeyChord) -> Option<Command> {
         c if c == ctrl(Key::Tab) || c == ctrl(Key::PageDown) => ActivateNextTab,
         c if c == ctrl_shift(Key::Tab) || c == ctrl(Key::PageUp) => ActivatePreviousTab,
         c if c == ctrl(Key::Char('9')) => ActivateLastTab,
-        KeyChord { ctrl: true, shift: false, alt: false, key: Key::Char(digit @ '1'..='8') } => {
-            ActivateTabAt { index: digit as usize - '1' as usize }
-        }
+        KeyChord {
+            ctrl: true,
+            shift: false,
+            alt: false,
+            key: Key::Char(digit @ '1'..='8'),
+        } => ActivateTabAt {
+            index: digit as usize - '1' as usize,
+        },
         c if c == ctrl(Key::Char('L'))
             || c == ctrl(Key::Char('K'))
             || c == alt(Key::Char('D'))
@@ -42,12 +67,14 @@ pub fn command_for(chord: KeyChord) -> Option<Command> {
         {
             FocusOmnibox
         }
-        c if c == ctrl(Key::Char('R')) || c == plain(Key::Function(5)) => {
-            Reload { tab: None, bypass_cache: false }
-        }
-        c if c == ctrl_shift(Key::Char('R')) || c == ctrl(Key::Function(5)) => {
-            Reload { tab: None, bypass_cache: true }
-        }
+        c if c == ctrl(Key::Char('R')) || c == plain(Key::Function(5)) => Reload {
+            tab: None,
+            bypass_cache: false,
+        },
+        c if c == ctrl_shift(Key::Char('R')) || c == ctrl(Key::Function(5)) => Reload {
+            tab: None,
+            bypass_cache: true,
+        },
         c if c == alt(Key::Left) => GoBack,
         c if c == alt(Key::Right) => GoForward,
         c if c == plain(Key::Function(12)) || c == ctrl_shift(Key::Char('I')) => ToggleDevtools,
@@ -74,10 +101,22 @@ mod tests {
     #[test]
     fn chrome_shortcuts_map_to_commands() {
         assert_eq!(command_for(ctrl(Key::Char('T'))), Some(Command::NewTab));
-        assert_eq!(command_for(ctrl_shift(Key::Char('T'))), Some(Command::ReopenClosedTab));
-        assert_eq!(command_for(ctrl(Key::Char('L'))), Some(Command::FocusOmnibox));
-        assert_eq!(command_for(ctrl(Key::Char('3'))), Some(Command::ActivateTabAt { index: 2 }));
-        assert_eq!(command_for(ctrl(Key::Char('9'))), Some(Command::ActivateLastTab));
+        assert_eq!(
+            command_for(ctrl_shift(Key::Char('T'))),
+            Some(Command::ReopenClosedTab)
+        );
+        assert_eq!(
+            command_for(ctrl(Key::Char('L'))),
+            Some(Command::FocusOmnibox)
+        );
+        assert_eq!(
+            command_for(ctrl(Key::Char('3'))),
+            Some(Command::ActivateTabAt { index: 2 })
+        );
+        assert_eq!(
+            command_for(ctrl(Key::Char('9'))),
+            Some(Command::ActivateLastTab)
+        );
     }
 
     #[test]

@@ -53,7 +53,9 @@ pub struct FilterLists {
 
 impl FilterLists {
     pub fn new(directory: &Path) -> Self {
-        Self { directory: directory.to_owned() }
+        Self {
+            directory: directory.to_owned(),
+        }
     }
 
     pub fn is_stale(&self, list: &FilterList) -> bool {
@@ -81,7 +83,9 @@ impl FilterLists {
         let downloaded = FILTER_LISTS
             .iter()
             .filter_map(|list| fs::read_to_string(self.directory.join(list.file)).ok());
-        std::iter::once(BUILTIN.to_owned()).chain(downloaded).collect()
+        std::iter::once(BUILTIN.to_owned())
+            .chain(downloaded)
+            .collect()
     }
 }
 
@@ -96,7 +100,10 @@ mod tests {
         let list = &FILTER_LISTS[0];
         assert!(lists.is_stale(list));
         assert_eq!(lists.load().len(), 1);
-        assert!(matches!(lists.save(list, "<html>"), Err(ListError::NotAFilterList)));
+        assert!(matches!(
+            lists.save(list, "<html>"),
+            Err(ListError::NotAFilterList)
+        ));
 
         let text = format!("[Adblock Plus 2.0]\n{}", "||ads.example^\n".repeat(10_000));
         lists.save(list, &text).unwrap();

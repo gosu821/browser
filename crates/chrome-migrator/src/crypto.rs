@@ -58,7 +58,9 @@ impl Key {
             }
             Self::Gcm(key) => {
                 let (nonce, ciphertext) = data.split_first_chunk::<GCM_NONCE_LEN>()?;
-                Aes256Gcm::new(&Array::from(**key)).decrypt(&Nonce::from(*nonce), ciphertext).ok()
+                Aes256Gcm::new(&Array::from(**key))
+                    .decrypt(&Nonce::from(*nonce), ciphertext)
+                    .ok()
             }
         }
     }
@@ -89,7 +91,11 @@ impl Decryptor {
                 key.decrypt(data).ok_or(DecryptError::Corrupt)
             }
             b"v11" if self.v11.is_empty() => Err(DecryptError::MissingKey),
-            b"v11" => self.v11.iter().find_map(|key| key.decrypt(data)).ok_or(DecryptError::Corrupt),
+            b"v11" => self
+                .v11
+                .iter()
+                .find_map(|key| key.decrypt(data))
+                .ok_or(DecryptError::Corrupt),
             b"v20" => Err(DecryptError::AppBound),
             b"v12" => Err(DecryptError::MissingKey),
             _ => platform::decrypt_unprefixed(value),
@@ -111,7 +117,10 @@ mod platform {
     use crate::locate::read_json;
 
     pub fn load(user_data_dir: &Path) -> Decryptor {
-        Decryptor { v10: load_key(user_data_dir), v11: Vec::new() }
+        Decryptor {
+            v10: load_key(user_data_dir),
+            v11: Vec::new(),
+        }
     }
 
     fn load_key(user_data_dir: &Path) -> Option<Key> {
@@ -133,7 +142,10 @@ mod platform {
             cbData: u32::try_from(data.len()).ok()?,
             pbData: data.as_ptr().cast_mut(),
         };
-        let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: ptr::null_mut() };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: ptr::null_mut(),
+        };
         // SAFETY: `input` trỏ tới `data` còn sống và chỉ được đọc. Khi thành công, Windows
         // cấp phát `output` và ta giải phóng nó bằng LocalFree đúng một lần.
         unsafe {
@@ -156,15 +168,19 @@ mod platform {
         let password = keyring::Entry::new("Chrome Safe Storage", "Chrome")
             .and_then(|entry| entry.get_password());
         let v10 = match password {
-            Ok(password) => {
-                Some(Key::from_password(Zeroizing::new(password).as_bytes(), ROUNDS))
-            }
+            Ok(password) => Some(Key::from_password(
+                Zeroizing::new(password).as_bytes(),
+                ROUNDS,
+            )),
             Err(error) => {
                 tracing::warn!(%error, "không đọc được khóa của Chrome trong Keychain");
                 None
             }
         };
-        Decryptor { v10, v11: Vec::new() }
+        Decryptor {
+            v10,
+            v11: Vec::new(),
+        }
     }
 
     pub fn decrypt_unprefixed(value: &[u8]) -> Result<Vec<u8>, DecryptError> {
@@ -183,18 +199,24 @@ mod platform {
     const ROUNDS: u32 = 1;
 
     pub fn load(user_data_dir: &Path) -> Decryptor {
-        let is_chromium = user_data_dir.components().any(|c| c.as_os_str() == "chromium");
+        let is_chromium = user_data_dir
+            .components()
+            .any(|c| c.as_os_str() == "chromium");
         let application = if is_chromium { "chromium" } else { "chrome" };
         let v11 = match passwords(application) {
-            Ok(passwords) => {
-                passwords.iter().map(|password| Key::from_password(password, ROUNDS)).collect()
-            }
+            Ok(passwords) => passwords
+                .iter()
+                .map(|password| Key::from_password(password, ROUNDS))
+                .collect(),
             Err(error) => {
                 tracing::warn!(%error, "không truy cập được Secret Service");
                 Vec::new()
             }
         };
-        Decryptor { v10: Some(Key::from_password(b"peanuts", ROUNDS)), v11 }
+        Decryptor {
+            v10: Some(Key::from_password(b"peanuts", ROUNDS)),
+            v11,
+        }
     }
 
     fn passwords(application: &str) -> Result<Vec<Zeroizing<Vec<u8>>>, secret_service::Error> {
@@ -225,7 +247,9 @@ pub mod tests {
 
     /// Mã hóa giống Chrome trên Linux khi không có kho khóa.
     pub fn encrypt_v10_linux(plaintext: &[u8]) -> Vec<u8> {
-        let Key::Cbc(key) = Key::from_password(b"peanuts", 1) else { unreachable!() };
+        let Key::Cbc(key) = Key::from_password(b"peanuts", 1) else {
+            unreachable!()
+        };
         let encrypted =
             cbc::Encryptor::<aes::Aes128>::new(&Array::from(*key), &Array::from(CBC_IV))
                 .encrypt_padded_vec::<Pkcs7>(plaintext);
@@ -233,13 +257,18 @@ pub mod tests {
     }
 
     fn linux_decryptor() -> Decryptor {
-        Decryptor { v10: Some(Key::from_password(b"peanuts", 1)), v11: Vec::new() }
+        Decryptor {
+            v10: Some(Key::from_password(b"peanuts", 1)),
+            v11: Vec::new(),
+        }
     }
 
     #[test]
     fn derives_the_well_known_linux_key() {
         // Giá trị công khai trong mã nguồn Chromium (os_crypt_linux.cc).
-        let Key::Cbc(key) = Key::from_password(b"peanuts", 1) else { unreachable!() };
+        let Key::Cbc(key) = Key::from_password(b"peanuts", 1) else {
+            unreachable!()
+        };
         let expected = [
             0xfd, 0x62, 0x1f, 0xe5, 0xa2, 0xb4, 0x02, 0x53, 0x9d, 0xfa, 0x14, 0x7c, 0xa9, 0x27,
             0x27, 0x78,
@@ -250,18 +279,24 @@ pub mod tests {
     #[test]
     fn decrypts_cbc_values() {
         let encrypted = encrypt_v10_linux("mật khẩu".as_bytes());
-        assert_eq!(linux_decryptor().decrypt(&encrypted).unwrap(), "mật khẩu".as_bytes());
+        assert_eq!(
+            linux_decryptor().decrypt(&encrypted).unwrap(),
+            "mật khẩu".as_bytes()
+        );
     }
 
     #[test]
     fn decrypts_windows_gcm_values() {
         let key = [7; 32];
         let nonce = Nonce::generate();
-        let ciphertext =
-            Aes256Gcm::new(&Array::from(key)).encrypt(&nonce, b"cookie".as_slice()).unwrap();
+        let ciphertext = Aes256Gcm::new(&Array::from(key))
+            .encrypt(&nonce, b"cookie".as_slice())
+            .unwrap();
         let value = [b"v10".as_slice(), &nonce, &ciphertext].concat();
-        let decryptor =
-            Decryptor { v10: Some(Key::Gcm(Zeroizing::new(key))), v11: Vec::new() };
+        let decryptor = Decryptor {
+            v10: Some(Key::Gcm(Zeroizing::new(key))),
+            v11: Vec::new(),
+        };
         assert_eq!(decryptor.decrypt(&value).unwrap(), b"cookie");
     }
 
@@ -269,7 +304,10 @@ pub mod tests {
     fn reports_why_a_value_cannot_be_decrypted() {
         let decryptor = linux_decryptor();
         assert_eq!(decryptor.decrypt(b"v20abcdef"), Err(DecryptError::AppBound));
-        assert_eq!(decryptor.decrypt(b"v11abcdef"), Err(DecryptError::MissingKey));
+        assert_eq!(
+            decryptor.decrypt(b"v11abcdef"),
+            Err(DecryptError::MissingKey)
+        );
         assert_eq!(decryptor.decrypt(b"v10abcdef"), Err(DecryptError::Corrupt));
         assert_eq!(decryptor.decrypt(b""), Ok(Vec::new()));
     }

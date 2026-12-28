@@ -45,12 +45,16 @@ pub fn read(profile: &Path) -> Result<Vec<ImportedTab>> {
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.path()))
         .filter(|path| {
-            path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("Session_"))
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("Session_"))
         })
         .collect();
     // Tên tệp chứa thời điểm tạo với số chữ số cố định, nên thứ tự chữ cái là thứ tự thời gian.
     files.sort();
-    files.extend([profile.join("Last Session"), profile.join("Current Session")]);
+    files.extend([
+        profile.join("Last Session"),
+        profile.join("Current Session"),
+    ]);
     let mut last_error = None;
     for file in files.iter().rev().filter(|file| file.is_file()) {
         let bytes = fs::read(file).map_err(MigrateError::io(file))?;
@@ -82,8 +86,10 @@ fn parse(bytes: &[u8]) -> Result<Vec<ImportedTab>> {
         apply(&mut tabs, *id, Reader(payload));
     }
 
-    let mut open: Vec<TabState> =
-        tabs.into_values().filter(|tab| !tab.navigations.is_empty()).collect();
+    let mut open: Vec<TabState> = tabs
+        .into_values()
+        .filter(|tab| !tab.navigations.is_empty())
+        .collect();
     open.sort_by_key(|tab| (tab.window, tab.index));
     Ok(open
         .into_iter()
@@ -94,7 +100,11 @@ fn parse(bytes: &[u8]) -> Result<Vec<ImportedTab>> {
                 .or_else(|| tab.navigations.keys().max().copied())?;
             let (url, title) = tab.navigations.remove(&current)?;
             let is_web = url.starts_with("http://") || url.starts_with("https://");
-            is_web.then_some(ImportedTab { url, title, pinned: tab.pinned })
+            is_web.then_some(ImportedTab {
+                url,
+                title,
+                pinned: tab.pinned,
+            })
         })
         .collect())
 }
@@ -111,14 +121,20 @@ fn apply(tabs: &mut HashMap<i32, TabState>, id: u8, mut payload: Reader<'_>) -> 
         }
         PRUNED_FROM_BACK => {
             let (tab, count) = (payload.i32()?, payload.i32()?);
-            tabs.entry(tab).or_default().navigations.retain(|index, _| *index < count);
+            tabs.entry(tab)
+                .or_default()
+                .navigations
+                .retain(|index, _| *index < count);
         }
         UPDATE_NAVIGATION => {
             payload.i32()?; // Kích thước pickle.
             let (tab, index) = (payload.i32()?, payload.i32()?);
             let url = payload.string()?;
             let title = payload.string16()?;
-            tabs.entry(tab).or_default().navigations.insert(index, (url, title));
+            tabs.entry(tab)
+                .or_default()
+                .navigations
+                .insert(index, (url, title));
         }
         SET_SELECTED_NAVIGATION => {
             let (tab, index) = (payload.i32()?, payload.i32()?);
@@ -175,8 +191,10 @@ impl<'a> Reader<'a> {
         let length = usize::try_from(self.i32()?).ok()?.checked_mul(2)?;
         let units: Vec<u16> = self
             .padded(length)?
-            .chunks_exact(2)
-            .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+            .as_chunks()
+            .0
+            .iter()
+            .map(|unit| u16::from_le_bytes(*unit))
             .collect();
         Some(String::from_utf16_lossy(&units))
     }
@@ -187,7 +205,10 @@ pub mod tests {
     use super::*;
 
     fn ints(values: &[i32]) -> Vec<u8> {
-        values.iter().flat_map(|value| value.to_le_bytes()).collect()
+        values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect()
     }
 
     fn navigation(tab: i32, index: i32, url: &str, title: &str) -> Vec<u8> {
@@ -218,12 +239,24 @@ pub mod tests {
             (SET_TAB_WINDOW, ints(&[1, 12])),
             (SET_TAB_INDEX, ints(&[10, 1])),
             (SET_TAB_INDEX, ints(&[11, 0])),
-            (UPDATE_NAVIGATION, navigation(10, 0, "https://a.vn/1", "Một")),
-            (UPDATE_NAVIGATION, navigation(10, 1, "https://a.vn/2", "Hai")),
+            (
+                UPDATE_NAVIGATION,
+                navigation(10, 0, "https://a.vn/1", "Một"),
+            ),
+            (
+                UPDATE_NAVIGATION,
+                navigation(10, 1, "https://a.vn/2", "Hai"),
+            ),
             (SET_SELECTED_NAVIGATION, ints(&[10, 0])),
-            (UPDATE_NAVIGATION, navigation(11, 0, "https://b.vn/", "Ghim")),
+            (
+                UPDATE_NAVIGATION,
+                navigation(11, 0, "https://b.vn/", "Ghim"),
+            ),
             (SET_PINNED, [ints(&[11]), vec![1, 0, 0, 0]].concat()),
-            (UPDATE_NAVIGATION, navigation(12, 0, "https://dong.vn/", "Đã đóng")),
+            (
+                UPDATE_NAVIGATION,
+                navigation(12, 0, "https://dong.vn/", "Đã đóng"),
+            ),
             (TAB_CLOSED, ints(&[12, 0, 0, 0])),
         ])
     }
@@ -231,9 +264,17 @@ pub mod tests {
     #[test]
     fn restores_open_tabs_in_order() {
         let tabs = parse(&sample()).unwrap();
-        let summary: Vec<_> =
-            tabs.iter().map(|tab| (tab.url.as_str(), tab.title.as_str(), tab.pinned)).collect();
-        assert_eq!(summary, [("https://b.vn/", "Ghim", true), ("https://a.vn/1", "Một", false)]);
+        let summary: Vec<_> = tabs
+            .iter()
+            .map(|tab| (tab.url.as_str(), tab.title.as_str(), tab.pinned))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("https://b.vn/", "Ghim", true),
+                ("https://a.vn/1", "Một", false)
+            ]
+        );
     }
 
     #[test]

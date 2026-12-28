@@ -20,9 +20,17 @@ pub struct InjectedScript {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum StorageCommand {
-    Set { area: String, items: Map<String, Value> },
-    Remove { area: String, keys: Vec<String> },
-    Clear { area: String },
+    Set {
+        area: String,
+        items: Map<String, Value>,
+    },
+    Remove {
+        area: String,
+        keys: Vec<String>,
+    },
+    Clear {
+        area: String,
+    },
 }
 
 impl StorageCommand {
@@ -69,7 +77,10 @@ fn wrap(
     storage: &Value,
 ) -> Result<String> {
     let regexes = |patterns: &[String]| -> Vec<String> {
-        patterns.iter().filter_map(|pattern| match_pattern::to_regex(pattern)).collect()
+        patterns
+            .iter()
+            .filter_map(|pattern| match_pattern::to_regex(pattern))
+            .collect()
     };
     let config = json!({
         "id": id,
@@ -98,13 +109,17 @@ fn wrap(
 }
 
 fn read_all(directory: &Path, files: &[String], separator: &str) -> Result<String> {
-    let root = directory.canonicalize().map_err(ExtensionError::io(directory))?;
+    let root = directory
+        .canonicalize()
+        .map_err(ExtensionError::io(directory))?;
     let mut contents = Vec::with_capacity(files.len());
     for file in files {
         let path = root.join(file.trim_start_matches('/'));
         let resolved = path.canonicalize().map_err(ExtensionError::io(&path))?;
         if !resolved.starts_with(&root) {
-            return Err(ExtensionError::io(path)(std::io::ErrorKind::PermissionDenied.into()));
+            return Err(ExtensionError::io(path)(
+                std::io::ErrorKind::PermissionDenied.into(),
+            ));
         }
         contents.push(fs::read_to_string(&resolved).map_err(ExtensionError::io(&resolved))?);
     }
@@ -130,7 +145,11 @@ mod tests {
         let scripts = content_scripts("id", directory.path(), &manifest, &json!({})).unwrap();
         assert_eq!(scripts.len(), 1);
         assert!(scripts[0].at_document_start);
-        assert!(scripts[0].source.contains("var shared = 1;\n;\ndocument.title = shared;"));
+        assert!(
+            scripts[0]
+                .source
+                .contains("var shared = 1;\n;\ndocument.title = shared;")
+        );
         assert!(scripts[0].source.contains(r"a\\.vn"));
     }
 
@@ -146,7 +165,10 @@ mod tests {
     #[test]
     fn storage_messages_are_validated() {
         let message = r#"{"type":"set","area":"local","items":{"a":1}}"#;
-        assert!(matches!(parse_storage_message(message), Some(StorageCommand::Set { .. })));
+        assert!(matches!(
+            parse_storage_message(message),
+            Some(StorageCommand::Set { .. })
+        ));
         assert!(parse_storage_message(r#"{"type":"clear","area":"managed"}"#).is_none());
         assert!(parse_storage_message("rác").is_none());
     }

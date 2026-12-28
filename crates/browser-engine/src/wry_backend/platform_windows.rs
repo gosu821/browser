@@ -19,9 +19,7 @@ use windows::{
         Foundation::HWND,
         UI::{
             Input::KeyboardAndMouse::*,
-            WindowsAndMessaging::{
-                HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
-            },
+            WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos},
         },
     },
     core::{BOOL, HSTRING, Interface, PWSTR, w},
@@ -42,7 +40,10 @@ pub struct Container {
 
 impl Container {
     pub fn attach(window: &Window, _options: &HostOptions) -> Result<Self, EngineError> {
-        Ok(Self { parent: HWND(window.hwnd() as _), extensions_loaded: Cell::new(false) })
+        Ok(Self {
+            parent: HWND(window.hwnd() as _),
+            extensions_loaded: Cell::new(false),
+        })
     }
 
     pub fn build(
@@ -156,9 +157,15 @@ pub fn configure_downloads<'a>(
     let sink = sink.clone();
     builder
         .with_download_started_handler(move |url, path| {
-            let suggested_name =
-                path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            match policy(&DownloadRequest { view: Some(view), url, suggested_name }) {
+            let suggested_name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match policy(&DownloadRequest {
+                view: Some(view),
+                url,
+                suggested_name,
+            }) {
                 DownloadDecision::TakeOver => false,
                 DownloadDecision::Native(destination) => {
                     *path = destination;
@@ -210,7 +217,11 @@ pub struct EngineState {
 
 impl EngineState {
     pub fn new(_filter_cache_dir: &Path, sink: &EventSink) -> Self {
-        Self { sink: sink.clone(), blocker: SharedBlocker::default(), processes: Rc::default() }
+        Self {
+            sink: sink.clone(),
+            blocker: SharedBlocker::default(),
+            processes: Rc::default(),
+        }
     }
 
     pub fn attach(
@@ -328,9 +339,13 @@ fn block_requests(
         core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
         core.add_WebResourceRequested(
             &WebResourceRequestedEventHandler::create(Box::new(move |webview, args| {
-                let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
+                let (Some(webview), Some(args)) = (webview, args) else {
+                    return Ok(());
+                };
                 let blocker = blocker.borrow();
-                let Some(blocker) = blocker.as_ref() else { return Ok(()) };
+                let Some(blocker) = blocker.as_ref() else {
+                    return Ok(());
+                };
 
                 let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
                 args.ResourceContext(&mut context)?;
@@ -385,44 +400,57 @@ fn request_process_ids(
     views: &HashMap<ViewId, WebView>,
     processes: Rc<RefCell<HashMap<ViewId, u32>>>,
 ) -> windows::core::Result<()> {
-    let Some(any_view) = views.values().next() else { return Ok(()) };
+    let Some(any_view) = views.values().next() else {
+        return Ok(());
+    };
     let mut view_by_frame = HashMap::new();
     for (id, webview) in views {
         let mut frame = 0;
         // SAFETY: gọi COM trên luồng UI sở hữu WebView.
-        unsafe { webview.webview().cast::<ICoreWebView2_20>()?.FrameId(&mut frame)? };
+        unsafe {
+            webview
+                .webview()
+                .cast::<ICoreWebView2_20>()?
+                .FrameId(&mut frame)?
+        };
         view_by_frame.insert(frame, *id);
     }
     // SAFETY: gọi COM trên luồng UI; callback cũng được gọi trên luồng này.
     unsafe {
-        any_view.environment().cast::<ICoreWebView2Environment13>()?.GetProcessExtendedInfos(
-            &GetProcessExtendedInfosCompletedHandler::create(Box::new(move |status, infos| {
-                status?;
-                let Some(infos) = infos else { return Ok(()) };
-                let mut found = HashMap::new();
-                let mut count = 0;
-                infos.Count(&mut count)?;
-                for index in 0..count {
-                    let info = infos.GetValueAtIndex(index)?;
-                    let mut pid = 0;
-                    info.ProcessInfo()?.ProcessId(&mut pid)?;
-                    let frames = info.AssociatedFrameInfos()?.GetIterator()?;
-                    let mut has_current = BOOL::default();
-                    frames.HasCurrent(&mut has_current)?;
-                    while has_current.as_bool() {
-                        let mut frame = 0;
-                        frames.GetCurrent()?.cast::<ICoreWebView2FrameInfo2>()?.FrameId(&mut frame)?;
-                        if let (Some(view), Ok(pid)) =
-                            (view_by_frame.get(&frame), u32::try_from(pid))
-                        {
-                            found.insert(*view, pid);
+        any_view
+            .environment()
+            .cast::<ICoreWebView2Environment13>()?
+            .GetProcessExtendedInfos(&GetProcessExtendedInfosCompletedHandler::create(Box::new(
+                move |status, infos| {
+                    status?;
+                    let Some(infos) = infos else { return Ok(()) };
+                    let mut found = HashMap::new();
+                    let mut count = 0;
+                    infos.Count(&mut count)?;
+                    for index in 0..count {
+                        let info = infos.GetValueAtIndex(index)?;
+                        let mut pid = 0;
+                        info.ProcessInfo()?.ProcessId(&mut pid)?;
+                        let frames = info.AssociatedFrameInfos()?.GetIterator()?;
+                        let mut has_current = BOOL::default();
+                        frames.HasCurrent(&mut has_current)?;
+                        while has_current.as_bool() {
+                            let mut frame = 0;
+                            frames
+                                .GetCurrent()?
+                                .cast::<ICoreWebView2FrameInfo2>()?
+                                .FrameId(&mut frame)?;
+                            if let (Some(view), Ok(pid)) =
+                                (view_by_frame.get(&frame), u32::try_from(pid))
+                            {
+                                found.insert(*view, pid);
+                            }
+                            frames.MoveNext(&mut has_current)?;
                         }
-                        frames.MoveNext(&mut has_current)?;
                     }
-                }
-                *processes.borrow_mut() = found;
-                Ok(())
-            })),
-        )
+                    *processes.borrow_mut() = found;
+                    Ok(())
+                },
+            )))
     }
 }

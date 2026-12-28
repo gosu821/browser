@@ -38,7 +38,11 @@ struct Node {
 pub fn import(file: &Path, favicons: Option<&Connection>, store: &Store) -> Result<usize> {
     let bytes = fs::read(file).map_err(MigrateError::io(file))?;
     let roots = serde_json::from_slice::<BookmarkFile>(&bytes)?.roots;
-    let mut importer = Importer { store, favicons, added: 0 };
+    let mut importer = Importer {
+        store,
+        favicons,
+        added: 0,
+    };
     for (node, root) in [
         (roots.bookmark_bar, RootFolder::Bar),
         (roots.other, RootFolder::Other),
@@ -62,17 +66,24 @@ impl Importer<'_> {
     /// tạo bản sao.
     fn import_children(&mut self, nodes: &[Node], parent: BookmarkId) -> Result<()> {
         for node in nodes {
-            let added_ms =
-                node.date_added.parse().ok().and_then(webkit_to_unix_ms).unwrap_or_default();
+            let added_ms = node
+                .date_added
+                .parse()
+                .ok()
+                .and_then(webkit_to_unix_ms)
+                .unwrap_or_default();
             let Some(url) = &node.url else {
-                let folder = self.store.ensure_bookmark_folder(parent, &node.name, added_ms)?;
+                let folder = self
+                    .store
+                    .ensure_bookmark_folder(parent, &node.name, added_ms)?;
                 self.import_children(&node.children, folder)?;
                 continue;
             };
             if self.store.has_bookmark_in(parent, url)? {
                 continue;
             }
-            self.store.add_bookmark(parent, &node.name, Some(url), added_ms)?;
+            self.store
+                .add_bookmark(parent, &node.name, Some(url), added_ms)?;
             self.added += 1;
             if let Some(icon) = self.favicon(url)? {
                 self.store.save_favicon(url, &icon)?;
@@ -82,7 +93,9 @@ impl Importer<'_> {
     }
 
     fn favicon(&self, page_url: &str) -> Result<Option<String>> {
-        let Some(favicons) = self.favicons else { return Ok(None) };
+        let Some(favicons) = self.favicons else {
+            return Ok(None);
+        };
         let image: Option<Vec<u8>> = favicons
             .prepare_cached(
                 "SELECT b.image_data FROM icon_mapping m

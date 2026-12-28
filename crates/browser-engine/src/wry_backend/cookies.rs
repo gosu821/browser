@@ -15,8 +15,9 @@ pub fn to_wry(cookie: &EngineCookie) -> Cookie<'static> {
             SameSite::Strict => cookie::SameSite::Strict,
         });
     }
-    if let Some(expires) =
-        cookie.expires_at.and_then(|secs| OffsetDateTime::from_unix_timestamp(secs).ok())
+    if let Some(expires) = cookie
+        .expires_at
+        .and_then(|secs| OffsetDateTime::from_unix_timestamp(secs).ok())
     {
         builder = builder.expires(expires);
     }

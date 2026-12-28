@@ -79,10 +79,17 @@ fn scan(profile: &Path, preferences: &[Value]) -> Result<Vec<ScannedExtension>> 
         if matches!(settings["location"].as_i64(), Some(5 | 10)) {
             continue;
         }
-        let Some((source, manifest)) = latest_version(&entry.path()) else { continue };
+        let Some((source, manifest)) = latest_version(&entry.path()) else {
+            continue;
+        };
         if manifest.is_extension() {
             let enabled = is_enabled(settings);
-            extensions.push(ScannedExtension { id, source, manifest, enabled });
+            extensions.push(ScannedExtension {
+                id,
+                source,
+                manifest,
+                enabled,
+            });
         }
     }
     extensions.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
@@ -100,10 +107,14 @@ fn is_enabled(settings: &Value) -> bool {
 }
 
 fn latest_version(directory: &Path) -> Option<(PathBuf, Manifest)> {
-    let mut versions: Vec<PathBuf> =
-        fs::read_dir(directory).ok()?.filter_map(|entry| Some(entry.ok()?.path())).collect();
+    let mut versions: Vec<PathBuf> = fs::read_dir(directory)
+        .ok()?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .collect();
     versions.sort_by_key(|path| Reverse(version_key(path)));
-    versions.into_iter().find_map(|path| Manifest::load(&path).ok().map(|manifest| (path, manifest)))
+    versions
+        .into_iter()
+        .find_map(|path| Manifest::load(&path).ok().map(|manifest| (path, manifest)))
 }
 
 /// So sánh theo số để `1.10` mới hơn `1.9`.

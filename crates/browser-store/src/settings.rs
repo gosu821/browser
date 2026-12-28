@@ -45,7 +45,9 @@ impl Store {
     pub fn settings(&self) -> Result<Settings> {
         let json: Option<String> = self
             .connection
-            .query_row("SELECT value FROM settings WHERE key = ?1", [KEY], |row| row.get(0))
+            .query_row("SELECT value FROM settings WHERE key = ?1", [KEY], |row| {
+                row.get(0)
+            })
             .optional()?;
         Ok(match json {
             Some(json) => serde_json::from_str(&json)?,
@@ -71,7 +73,11 @@ mod tests {
     fn settings_default_then_round_trip() {
         let store = Store::open_in_memory().unwrap();
         assert_eq!(store.settings().unwrap(), Settings::default());
-        let changed = Settings { suspend_after_minutes: 30, block_ads: false, ..Settings::default() };
+        let changed = Settings {
+            suspend_after_minutes: 30,
+            block_ads: false,
+            ..Settings::default()
+        };
         store.save_settings(&changed).unwrap();
         assert_eq!(store.settings().unwrap(), changed);
     }

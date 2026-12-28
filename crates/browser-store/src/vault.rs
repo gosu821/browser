@@ -50,7 +50,10 @@ impl Vault {
     }
 
     fn with_key(key: &[u8; KEY_LEN], os_protected: bool) -> Self {
-        Self { cipher: Aes256Gcm::new(key.into()), os_protected }
+        Self {
+            cipher: Aes256Gcm::new(key.into()),
+            os_protected,
+        }
     }
 
     pub fn is_os_protected(&self) -> bool {
@@ -60,18 +63,32 @@ impl Vault {
     /// `context` được xác thực cùng bản mã: chép bản mã sang dòng khác sẽ không giải mã được.
     pub(crate) fn seal(&self, plaintext: &str, context: &str) -> Result<Vec<u8>> {
         let nonce = Nonce::generate();
-        let payload = Payload { msg: plaintext.as_bytes(), aad: context.as_bytes() };
-        let ciphertext = self.cipher.encrypt(&nonce, payload).map_err(|_| StoreError::Encrypt)?;
+        let payload = Payload {
+            msg: plaintext.as_bytes(),
+            aad: context.as_bytes(),
+        };
+        let ciphertext = self
+            .cipher
+            .encrypt(&nonce, payload)
+            .map_err(|_| StoreError::Encrypt)?;
         Ok([nonce.as_slice(), &ciphertext].concat())
     }
 
     pub(crate) fn unseal(&self, sealed: &[u8], context: &str) -> Result<Zeroizing<String>> {
-        let (nonce, ciphertext) =
-            sealed.split_first_chunk::<NONCE_LEN>().ok_or(StoreError::Decrypt)?;
-        let payload = Payload { msg: ciphertext, aad: context.as_bytes() };
-        let plaintext =
-            self.cipher.decrypt(&Nonce::from(*nonce), payload).map_err(|_| StoreError::Decrypt)?;
-        String::from_utf8(plaintext).map(Zeroizing::new).map_err(|_| StoreError::Decrypt)
+        let (nonce, ciphertext) = sealed
+            .split_first_chunk::<NONCE_LEN>()
+            .ok_or(StoreError::Decrypt)?;
+        let payload = Payload {
+            msg: ciphertext,
+            aad: context.as_bytes(),
+        };
+        let plaintext = self
+            .cipher
+            .decrypt(&Nonce::from(*nonce), payload)
+            .map_err(|_| StoreError::Decrypt)?;
+        String::from_utf8(plaintext)
+            .map(Zeroizing::new)
+            .map_err(|_| StoreError::Decrypt)
     }
 }
 
@@ -101,7 +118,9 @@ fn os_key(account: &str) -> Result<Zeroizing<[u8; KEY_LEN]>, OsKeyError> {
 
 fn decode_key(encoded: &str) -> Option<Zeroizing<[u8; KEY_LEN]>> {
     let bytes = Zeroizing::new(BASE64_STANDARD.decode(encoded.trim()).ok()?);
-    <[u8; KEY_LEN]>::try_from(bytes.as_slice()).ok().map(Zeroizing::new)
+    <[u8; KEY_LEN]>::try_from(bytes.as_slice())
+        .ok()
+        .map(Zeroizing::new)
 }
 
 fn read_key_file(path: &Path) -> Result<Zeroizing<[u8; KEY_LEN]>> {
@@ -130,7 +149,10 @@ mod tests {
     fn seals_and_detects_tampering() {
         let vault = Vault::ephemeral();
         let sealed = vault.seal("mật khẩu", "https://a.vn|an").unwrap();
-        assert_eq!(vault.unseal(&sealed, "https://a.vn|an").unwrap().as_str(), "mật khẩu");
+        assert_eq!(
+            vault.unseal(&sealed, "https://a.vn|an").unwrap().as_str(),
+            "mật khẩu"
+        );
         assert!(vault.unseal(&sealed, "https://evil.vn|an").is_err());
 
         let mut tampered = sealed.clone();
@@ -153,7 +175,10 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
     }
 }

@@ -8,10 +8,15 @@ use memory_guard::{
     BlockRules, FILTER_LISTS, FilterLists, MemorySample, RuleFormat, SuspensionPolicy, TabActivity,
     sample_memory,
 };
+use tokio::time;
 use url::Url;
 
 use super::{Browser, Result};
 use crate::{CoreEvent, TabId, tabs::SuspendReason};
+
+/// Chờ hệ điều hành thu hồi tiến trình rồi mới đo lại, để số RAM hiện ra phản ánh ngay việc
+/// tab vừa ngủ.
+const PROCESS_EXIT_TIME: Duration = Duration::from_secs(1);
 
 impl Browser {
     fn suspension_policy(&self) -> SuspensionPolicy {
@@ -76,8 +81,12 @@ impl Browser {
 
     pub(super) fn suspend_background_tabs(&mut self) -> Result {
         let active = self.tabs.active_id();
-        let background: Vec<TabId> =
-            self.tabs.iter().map(|tab| tab.id).filter(|id| Some(*id) != active).collect();
+        let background: Vec<TabId> = self
+            .tabs
+            .iter()
+            .map(|tab| tab.id)
+            .filter(|id| Some(*id) != active)
+            .collect();
         background
             .into_iter()
             .try_for_each(|tab| self.capture_before_suspend(tab, SuspendReason::Idle))
@@ -86,7 +95,9 @@ impl Browser {
     /// Bước một của việc ngủ đông: hỏi trang vị trí cuộn và xem có gì dang dở không. Bước
     /// hai nằm ở [`Browser::page_captured`].
     fn capture_before_suspend(&mut self, id: TabId, reason: SuspendReason) -> Result {
-        let Some(tab) = self.tabs.get_mut(id) else { return Ok(()) };
+        let Some(tab) = self.tabs.get_mut(id) else {
+            return Ok(());
+        };
         let Some(view) = tab.view else { return Ok(()) };
         tab.pending_suspend = Some(reason);
         Ok(self.engine.capture_page_state(view)?)
@@ -94,8 +105,12 @@ impl Browser {
 
     pub(super) fn page_captured(&mut self, view: ViewId, state: PageState) -> Result {
         let active = self.tabs.active_id();
-        let Some(tab) = self.tabs.by_view_mut(view) else { return Ok(()) };
-        let Some(reason) = tab.pending_suspend.take() else { return Ok(()) };
+        let Some(tab) = self.tabs.by_view_mut(view) else {
+            return Ok(());
+        };
+        let Some(reason) = tab.pending_suspend.take() else {
+            return Ok(());
+        };
         // Người dùng có thể đã quay lại tab trong lúc chờ trang trả lời.
         let is_wanted = reason == SuspendReason::Manual || SuspensionPolicy::is_safe(&state);
         if active == Some(tab.id) || !is_wanted {
@@ -107,6 +122,13 @@ impl Browser {
         tracing::info!(tab = tab.id.0, saved = tab.saved_bytes, "tab đã ngủ đông");
         self.engine.destroy_view(view)?;
         self.save_session();
+        if !self.tabs.iter().any(|tab| tab.pending_suspend.is_some()) {
+            let sink = self.sink.clone();
+            self.spawn(async move {
+                time::sleep(PROCESS_EXIT_TIME).await;
+                sink(CoreEvent::Tick);
+            });
+        }
         Ok(())
     }
 
@@ -130,7 +152,8 @@ impl Browser {
     pub(super) fn apply_block_rules(&mut self, rules: BlockRules) -> Result {
         // Người dùng có thể đã tắt trong lúc luật đang được dựng.
         if self.settings.block_ads {
-            self.engine.set_content_blocker(Some(rules.into_content_blocker()))?;
+            self.engine
+                .set_content_blocker(Some(rules.into_content_blocker()))?;
         }
         Ok(())
     }
@@ -138,8 +161,10 @@ impl Browser {
     /// Tải các danh sách bộ lọc đã cũ, hoặc tất cả nếu `force`.
     pub(super) fn update_filter_lists(&mut self, force: bool) {
         let lists = FilterLists::new(&self.profile.paths.filter_lists());
-        let outdated: Vec<_> =
-            FILTER_LISTS.iter().filter(|list| force || lists.is_stale(list)).collect();
+        let outdated: Vec<_> = FILTER_LISTS
+            .iter()
+            .filter(|list| force || lists.is_stale(list))
+            .collect();
         if outdated.is_empty() {
             return;
         }
@@ -184,9 +209,15 @@ impl Browser {
     }
 
     pub(super) fn toggle_site_ads(&mut self) -> Result {
-        let Some(site) = self.active_site() else { return Ok(()) };
+        let Some(site) = self.active_site() else {
+            return Ok(());
+        };
         let mut settings: Settings = self.settings.clone();
-        match settings.ad_block_exceptions.iter().position(|known| *known == site) {
+        match settings
+            .ad_block_exceptions
+            .iter()
+            .position(|known| *known == site)
+        {
             Some(index) => {
                 settings.ad_block_exceptions.remove(index);
             }

@@ -14,15 +14,29 @@ pub fn sanitize(name: &str) -> String {
         .unwrap_or_default()
         .chars()
         .filter(|c| !c.is_control())
-        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let trimmed = cleaned.trim_matches(|c: char| c.is_whitespace() || c == '.');
     if trimmed.is_empty() {
         return "tai-xuong".into();
     }
-    let stem = trimmed.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let stem = trimmed
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     let is_reserved = RESERVED.contains(&stem.trim_end_matches(|c: char| c.is_ascii_digit()));
-    let name = if is_reserved { format!("_{trimmed}") } else { trimmed.to_owned() };
+    let name = if is_reserved {
+        format!("_{trimmed}")
+    } else {
+        trimmed.to_owned()
+    };
     shorten(&name)
 }
 
@@ -85,6 +99,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         std::fs::write(directory.path().join("a.zip"), "").unwrap();
         std::fs::write(directory.path().join("a (1).zip.part"), "").unwrap();
-        assert_eq!(unique_path(directory.path(), "a.zip"), directory.path().join("a (2).zip"));
+        assert_eq!(
+            unique_path(directory.path(), "a.zip"),
+            directory.path().join("a (2).zip")
+        );
     }
 }

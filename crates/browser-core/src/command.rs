@@ -15,33 +15,69 @@ pub enum Disposition {
 
 /// Mọi việc người dùng có thể yêu cầu, dù bằng phím tắt, menu hay giao diện.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Command {
     NewTab,
     NewIncognitoWindow,
-    CloseTab { tab: Option<TabId> },
-    CloseOtherTabs { tab: TabId },
-    CloseTabsToRight { tab: TabId },
+    CloseTab {
+        tab: Option<TabId>,
+    },
+    CloseOtherTabs {
+        tab: TabId,
+    },
+    CloseTabsToRight {
+        tab: TabId,
+    },
     ReopenClosedTab,
-    ActivateTab { tab: TabId },
+    ActivateTab {
+        tab: TabId,
+    },
     ActivateNextTab,
     ActivatePreviousTab,
-    ActivateTabAt { index: usize },
+    ActivateTabAt {
+        index: usize,
+    },
     ActivateLastTab,
-    MoveTab { tab: TabId, index: usize },
-    TogglePinned { tab: TabId },
-    DuplicateTab { tab: TabId },
-    SuspendTab { tab: TabId },
+    MoveTab {
+        tab: TabId,
+        index: usize,
+    },
+    TogglePinned {
+        tab: TabId,
+    },
+    DuplicateTab {
+        tab: TabId,
+    },
+    SuspendTab {
+        tab: TabId,
+    },
     SuspendBackgroundTabs,
     CloseWindow,
 
     /// Nội dung người dùng gõ trong omnibox.
-    Navigate { input: String },
-    OpenUrl { url: String, #[serde(default)] disposition: Disposition },
-    OpenPage { page: InternalPage },
+    Navigate {
+        input: String,
+    },
+    OpenUrl {
+        url: String,
+        #[serde(default)]
+        disposition: Disposition,
+    },
+    OpenPage {
+        page: InternalPage,
+    },
     GoBack,
     GoForward,
-    Reload { #[serde(default)] tab: Option<TabId>, #[serde(default)] bypass_cache: bool },
+    Reload {
+        #[serde(default)]
+        tab: Option<TabId>,
+        #[serde(default)]
+        bypass_cache: bool,
+    },
     Stop,
     FocusOmnibox,
     ZoomIn,
@@ -53,40 +89,86 @@ pub enum Command {
 
     ToggleBookmark,
     ToggleBookmarksBar,
-    AddBookmarkFolder { parent: BookmarkId, title: String },
-    UpdateBookmark { id: BookmarkId, title: String, url: Option<String> },
-    MoveBookmark { id: BookmarkId, parent: BookmarkId, index: usize },
-    RemoveBookmark { id: BookmarkId },
-    OpenBookmarkFolder { id: BookmarkId },
+    AddBookmarkFolder {
+        parent: BookmarkId,
+        title: String,
+    },
+    UpdateBookmark {
+        id: BookmarkId,
+        title: String,
+        url: Option<String>,
+    },
+    MoveBookmark {
+        id: BookmarkId,
+        parent: BookmarkId,
+        index: usize,
+    },
+    RemoveBookmark {
+        id: BookmarkId,
+    },
+    OpenBookmarkFolder {
+        id: BookmarkId,
+    },
 
-    DeleteVisit { id: i64 },
+    DeleteVisit {
+        id: i64,
+    },
     ClearHistory,
 
-    PauseDownload { id: DownloadId },
-    ResumeDownload { id: DownloadId },
-    CancelDownload { id: DownloadId },
-    RemoveDownload { id: DownloadId },
-    OpenDownload { id: DownloadId },
-    RevealDownload { id: DownloadId },
+    PauseDownload {
+        id: DownloadId,
+    },
+    ResumeDownload {
+        id: DownloadId,
+    },
+    CancelDownload {
+        id: DownloadId,
+    },
+    RemoveDownload {
+        id: DownloadId,
+    },
+    OpenDownload {
+        id: DownloadId,
+    },
+    RevealDownload {
+        id: DownloadId,
+    },
 
     SaveOfferedLogin,
     DismissOfferedLogin,
     NeverSaveOfferedLogin,
-    FillLogin { id: i64 },
-    RemoveLogin { id: i64 },
-    FillAddress { guid: String },
-    RemoveAddress { guid: String },
+    FillLogin {
+        id: i64,
+    },
+    RemoveLogin {
+        id: i64,
+    },
+    FillAddress {
+        guid: String,
+    },
+    RemoveAddress {
+        guid: String,
+    },
     ClearAutofill,
 
-    SaveSettings { settings: Settings },
+    SaveSettings {
+        settings: Settings,
+    },
     /// Bật/tắt chặn quảng cáo trên website của tab hiện tại.
     ToggleSiteAds,
     UpdateFilterLists,
 
     /// Tệp `.crx` mã hóa base64.
-    InstallExtension { data: String },
-    SetExtensionEnabled { id: String, enabled: bool },
-    RemoveExtension { id: String },
+    InstallExtension {
+        data: String,
+    },
+    SetExtensionEnabled {
+        id: String,
+        enabled: bool,
+    },
+    RemoveExtension {
+        id: String,
+    },
 
     /// Không có `profile` thì lấy hồ sơ dùng gần nhất; không có `categories` thì lấy tất cả.
     ImportFromChrome {
@@ -95,6 +177,10 @@ pub enum Command {
         #[serde(default)]
         categories: Option<Vec<Category>>,
     },
-    ImportPasswordsCsv { text: String },
-    ImportCookies { text: String },
+    ImportPasswordsCsv {
+        text: String,
+    },
+    ImportCookies {
+        text: String,
+    },
 }

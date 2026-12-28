@@ -122,7 +122,9 @@ impl From<&Tab> for SavedTab {
             title: tab.title.clone(),
             pinned: tab.pinned,
             zoom: tab.zoom,
-            scroll: tab.restore.map_or((0.0, 0.0), |page| (page.scroll_x, page.scroll_y)),
+            scroll: tab
+                .restore
+                .map_or((0.0, 0.0), |page| (page.scroll_x, page.scroll_y)),
         }
     }
 }
@@ -136,8 +138,11 @@ impl From<SavedTab> for Tab {
         }
         tab.pinned = saved.pinned;
         tab.zoom = saved.zoom;
-        tab.restore = (scroll_x != 0.0 || scroll_y != 0.0)
-            .then(|| PageState { scroll_x, scroll_y, ..PageState::default() });
+        tab.restore = (scroll_x != 0.0 || scroll_y != 0.0).then(|| PageState {
+            scroll_x,
+            scroll_y,
+            ..PageState::default()
+        });
         tab
     }
 }
@@ -253,19 +258,27 @@ impl TabManager {
 
     fn clamp(&self, index: usize, pinned: bool) -> usize {
         let boundary = self.pinned_count();
-        if pinned { index.min(boundary) } else { index.clamp(boundary, self.tabs.len()) }
+        if pinned {
+            index.min(boundary)
+        } else {
+            index.clamp(boundary, self.tabs.len())
+        }
     }
 
     /// Di chuyển tab, nhưng không cho vượt ra khỏi nhóm ghim/không ghim của nó.
     pub fn move_to(&mut self, id: TabId, index: usize) {
-        let Some(from) = self.index_of(id) else { return };
+        let Some(from) = self.index_of(id) else {
+            return;
+        };
         let tab = self.tabs.remove(from);
         let index = self.clamp(index, tab.pinned);
         self.tabs.insert(index, tab);
     }
 
     pub fn toggle_pinned(&mut self, id: TabId) {
-        let Some(index) = self.index_of(id) else { return };
+        let Some(index) = self.index_of(id) else {
+            return;
+        };
         let mut tab = self.tabs.remove(index);
         tab.pinned = !tab.pinned;
         let boundary = self.pinned_count();

@@ -26,7 +26,10 @@ impl Snapshot {
             .prefix("oxide-migrate-")
             .tempdir()
             .map_err(MigrateError::io(std::env::temp_dir()))?;
-        Ok(Self { source: profile.to_owned(), directory })
+        Ok(Self {
+            source: profile.to_owned(),
+            directory,
+        })
     }
 
     /// Chép một tệp ra thư mục tạm; `None` nếu hồ sơ không có tệp đó.
@@ -39,14 +42,19 @@ impl Snapshot {
     /// Chép một cơ sở dữ liệu SQLite cùng nhật ký của nó, để không mất các giao dịch Chrome
     /// chưa kịp gộp vào tệp chính.
     pub fn database(&self, relative: &str) -> Result<Option<PathBuf>> {
-        let Some(target) = self.file(relative)? else { return Ok(None) };
+        let Some(target) = self.file(relative)? else {
+            return Ok(None);
+        };
         for suffix in ["-wal", "-journal"] {
             let with_suffix = |path: &Path| {
                 let mut name = path.as_os_str().to_owned();
                 name.push(suffix);
                 PathBuf::from(name)
             };
-            copy_if_exists(&with_suffix(&self.source.join(relative)), &with_suffix(&target))?;
+            copy_if_exists(
+                &with_suffix(&self.source.join(relative)),
+                &with_suffix(&target),
+            )?;
         }
         Ok(Some(target))
     }

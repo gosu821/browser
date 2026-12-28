@@ -18,13 +18,17 @@ fn is_reserved(name: &str) -> bool {
 
 /// Chép tiện ích đã giải nén (ví dụ từ hồ sơ Chrome) vào `extensions_dir/<id>`.
 pub fn install_directory(source: &Path, id: &str, extensions_dir: &Path) -> Result<PathBuf> {
-    install(id, extensions_dir, |staging| copy_directory(source, staging, true, &mut 0))
+    install(id, extensions_dir, |staging| {
+        copy_directory(source, staging, true, &mut 0)
+    })
 }
 
 /// Xác minh và giải nén một tệp `.crx` vào `extensions_dir/<id>`.
 pub fn install_crx(bytes: &[u8], extensions_dir: &Path) -> Result<(String, PathBuf)> {
     let package = CrxPackage::parse(bytes)?;
-    let path = install(&package.id, extensions_dir, |staging| unpack(package.zip, staging))?;
+    let path = install(&package.id, extensions_dir, |staging| {
+        unpack(package.zip, staging)
+    })?;
     Ok((package.id, path))
 }
 
@@ -55,7 +59,9 @@ fn install(
 
 fn remove_if_exists(path: &Path) -> Result<()> {
     match fs::remove_dir_all(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(ExtensionError::io(path)(error)),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(ExtensionError::io(path)(error))
+        }
         _ => Ok(()),
     }
 }
@@ -89,9 +95,13 @@ fn unpack(bytes: &[u8], target: &Path) -> Result<()> {
     for index in 0..archive.len() {
         let mut file = archive.by_index(index)?;
         // `enclosed_name` loại đường dẫn tuyệt đối và `..` (zip slip).
-        let Some(name) = file.enclosed_name() else { continue };
-        let reserved =
-            name.iter().next().is_some_and(|first| is_reserved(&first.to_string_lossy()));
+        let Some(name) = file.enclosed_name() else {
+            continue;
+        };
+        let reserved = name
+            .iter()
+            .next()
+            .is_some_and(|first| is_reserved(&first.to_string_lossy()));
         if reserved || file.is_symlink() {
             continue;
         }
@@ -107,7 +117,9 @@ fn unpack(bytes: &[u8], target: &Path) -> Result<()> {
         // Không tin kích thước ghi trong gói: giới hạn theo số byte thật sự giải nén.
         let written = io::copy(&mut (&mut file).take(remaining + 1), &mut output)
             .map_err(ExtensionError::io(&path))?;
-        remaining = remaining.checked_sub(written).ok_or(ExtensionError::TooLarge)?;
+        remaining = remaining
+            .checked_sub(written)
+            .ok_or(ExtensionError::TooLarge)?;
     }
     Ok(())
 }
@@ -156,7 +168,11 @@ mod tests {
     #[test]
     fn crx_cannot_escape_its_directory() {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, content) in [("manifest.json", MANIFEST), ("../evil.txt", "x"), ("a/b.js", "1")] {
+        for (name, content) in [
+            ("manifest.json", MANIFEST),
+            ("../evil.txt", "x"),
+            ("a/b.js", "1"),
+        ] {
             zip.start_file(name, SimpleFileOptions::default()).unwrap();
             zip.write_all(content.as_bytes()).unwrap();
         }

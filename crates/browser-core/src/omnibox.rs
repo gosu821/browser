@@ -31,7 +31,10 @@ fn parse_url(input: &str) -> Option<String> {
     // `javascript:` và `data:` dán vào thanh địa chỉ là mánh lừa người dùng tự chạy mã.
     if let Some((scheme, _)) = input.split_once("://") {
         let allowed = ["http", "https", "file", "ftp"].contains(&scheme.to_lowercase().as_str());
-        return allowed.then(|| Url::parse(input).ok()).flatten().map(Into::into);
+        return allowed
+            .then(|| Url::parse(input).ok())
+            .flatten()
+            .map(Into::into);
     }
     if input.eq_ignore_ascii_case("about:blank") {
         return Some("about:blank".into());
@@ -56,7 +59,9 @@ fn parse_url(input: &str) -> Option<String> {
     } else {
         return None;
     };
-    Url::parse(&format!("{scheme}://{input}")).ok().map(Into::into)
+    Url::parse(&format!("{scheme}://{input}"))
+        .ok()
+        .map(Into::into)
 }
 
 /// Bỏ cổng khỏi `host:port`; `None` nếu phần sau dấu hai chấm không phải cổng.
@@ -120,7 +125,10 @@ impl SearchContext {
     /// `wiki phở bò` tìm "phở bò" bằng công cụ có từ khóa `wiki`.
     fn resolve<'a>(&self, terms: &'a str) -> Option<(&SearchEngine, &'a str)> {
         let by_keyword = terms.split_once(' ').and_then(|(keyword, rest)| {
-            let engine = self.engines.iter().find(|engine| engine.keyword == keyword)?;
+            let engine = self
+                .engines
+                .iter()
+                .find(|engine| engine.keyword == keyword)?;
             Some((engine, rest.trim()))
         });
         by_keyword.or_else(|| Some((self.default_engine()?, terms)))
@@ -198,7 +206,11 @@ pub fn suggest(
         }
         suggestions.push(Suggestion {
             kind: SuggestionKind::History,
-            title: if entry.title.is_empty() { entry.url.clone() } else { entry.title },
+            title: if entry.title.is_empty() {
+                entry.url.clone()
+            } else {
+                entry.title
+            },
             favicon: store.favicon(&entry.url)?,
             url: entry.url,
             tab: None,
@@ -226,14 +238,25 @@ mod tests {
         assert_eq!(go("localhost:3000/a"), "http://localhost:3000/a");
         assert_eq!(go("192.168.1.1"), "http://192.168.1.1/");
         assert_eq!(go("[::1]:80/x"), "http://[::1]/x");
-        assert_eq!(go("github.com/rust-lang/rust#readme"), "https://github.com/rust-lang/rust#readme");
+        assert_eq!(
+            go("github.com/rust-lang/rust#readme"),
+            "https://github.com/rust-lang/rust#readme"
+        );
         assert_eq!(go("OXIDE://settings"), "oxide://settings");
         assert_eq!(go("file:///tmp/a.html"), "file:///tmp/a.html");
     }
 
     #[test]
     fn everything_else_is_a_search() {
-        for input in ["phở bò", "main.cpp", "1.2.3", "rust", "an@a.vn", "a:b", "what is a.vn"] {
+        for input in [
+            "phở bò",
+            "main.cpp",
+            "1.2.3",
+            "rust",
+            "an@a.vn",
+            "a:b",
+            "what is a.vn",
+        ] {
             assert_eq!(go(input), format!("tìm:{input}"));
         }
         assert_eq!(go("?vnexpress.net"), "tìm:vnexpress.net");
@@ -257,16 +280,28 @@ mod tests {
     #[test]
     fn searches_use_the_default_engine_or_a_keyword() {
         let search = context(&Store::open_in_memory().unwrap());
-        let destination = |input| search.destination(input).map(|location| location.to_string());
-        assert_eq!(destination("rust").unwrap(), "https://duckduckgo.com/?q=rust");
-        assert_eq!(destination("wiki phở").unwrap(), "https://w.org/?s=ph%E1%BB%9F");
+        let destination = |input| {
+            search
+                .destination(input)
+                .map(|location| location.to_string())
+        };
+        assert_eq!(
+            destination("rust").unwrap(),
+            "https://duckduckgo.com/?q=rust"
+        );
+        assert_eq!(
+            destination("wiki phở").unwrap(),
+            "https://w.org/?s=ph%E1%BB%9F"
+        );
         assert_eq!(destination("  "), None);
     }
 
     #[test]
     fn suggestions_start_with_the_default_action() {
         let store = Store::open_in_memory().unwrap();
-        store.record_visit("https://www.rust-lang.org/", "Rust", 1, false).unwrap();
+        store
+            .record_visit("https://www.rust-lang.org/", "Rust", 1, false)
+            .unwrap();
         let mut tabs = TabManager::default();
         let mut tab = Tab::new(Location::parse("https://doc.rust-lang.org/"));
         tab.title = "Tài liệu Rust".into();
@@ -276,7 +311,11 @@ mod tests {
         let kinds: Vec<_> = found.iter().map(|suggestion| &suggestion.kind).collect();
         assert_eq!(
             kinds,
-            [&SuggestionKind::Search, &SuggestionKind::OpenTab, &SuggestionKind::History]
+            [
+                &SuggestionKind::Search,
+                &SuggestionKind::OpenTab,
+                &SuggestionKind::History
+            ]
         );
         assert_eq!(found[1].tab, Some(TabId(1)));
     }

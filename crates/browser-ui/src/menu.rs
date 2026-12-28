@@ -3,7 +3,9 @@
 use browser_core::{
     BookmarkId, BookmarkNode, Browser, Command, CoreError, Disposition, InternalPage, TabId,
 };
-use muda::{ContextMenu, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu, dpi::LogicalPosition};
+use muda::{
+    ContextMenu, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu, dpi::LogicalPosition,
+};
 use tao::window::Window;
 
 use crate::message::MenuRequest;
@@ -42,7 +44,9 @@ impl Popup {
             MenuRequest::Bookmark { id } => bookmark_items(&browser.bookmark_tree()?, *id),
             MenuRequest::BookmarkFolder { id } => {
                 let tree = browser.bookmark_tree()?;
-                find(&tree, *id).map(|node| folder_items(&node.children)).unwrap_or_default()
+                find(&tree, *id)
+                    .map(|node| folder_items(&node.children))
+                    .unwrap_or_default()
             }
             MenuRequest::BookmarkOverflow { start } => {
                 let tree = browser.bookmark_tree()?;
@@ -60,7 +64,9 @@ impl Popup {
 
     /// Lệnh ứng với mục vừa được chọn.
     pub fn command(&self, id: &MenuId) -> Option<Command> {
-        self.commands.get(id.0.strip_prefix("popup:")?.parse::<usize>().ok()?).cloned()
+        self.commands
+            .get(id.0.strip_prefix("popup:")?.parse::<usize>().ok()?)
+            .cloned()
     }
 
     pub fn show(&self, window: &Window, x: f64, y: f64) {
@@ -69,19 +75,26 @@ impl Popup {
         {
             use gtk::prelude::Cast;
             use tao::platform::unix::WindowExtUnix;
-            self.menu.show_context_menu_for_gtk_window(window.gtk_window().upcast_ref(), position);
+            self.menu
+                .show_context_menu_for_gtk_window(window.gtk_window().upcast_ref(), position);
         }
         #[cfg(windows)]
         {
             use tao::platform::windows::WindowExtWindows;
             // SAFETY: handle thuộc về `window`, còn sống trong suốt lời gọi.
-            unsafe { self.menu.show_context_menu_for_hwnd(window.hwnd(), position) };
+            unsafe {
+                self.menu
+                    .show_context_menu_for_hwnd(window.hwnd(), position)
+            };
         }
         #[cfg(target_os = "macos")]
         {
             use tao::platform::macos::WindowExtMacOS;
             // SAFETY: con trỏ thuộc về `window`, còn sống trong suốt lời gọi.
-            unsafe { self.menu.show_context_menu_for_nsview(window.ns_view().cast(), position) };
+            unsafe {
+                self.menu
+                    .show_context_menu_for_nsview(window.ns_view().cast(), position)
+            };
         }
     }
 }
@@ -125,8 +138,14 @@ fn escape(label: &str) -> String {
 fn main_items(browser: &Browser) -> Vec<Item> {
     let mut items = vec![
         action("Thẻ mới\tCtrl+T", Command::NewTab),
-        action("Cửa sổ ẩn danh mới\tCtrl+Shift+N", Command::NewIncognitoWindow),
-        action("Mở lại thẻ vừa đóng\tCtrl+Shift+T", Command::ReopenClosedTab),
+        action(
+            "Cửa sổ ẩn danh mới\tCtrl+Shift+N",
+            Command::NewIncognitoWindow,
+        ),
+        action(
+            "Mở lại thẻ vừa đóng\tCtrl+Shift+T",
+            Command::ReopenClosedTab,
+        ),
         Item::Separator,
         open_page("Lịch sử\tCtrl+H", InternalPage::History),
         open_page("Tệp tải xuống\tCtrl+J", InternalPage::Downloads),
@@ -148,7 +167,10 @@ fn main_items(browser: &Browser) -> Vec<Item> {
         ),
         action("In…\tCtrl+P", Command::Print),
         action("Công cụ cho nhà phát triển\tF12", Command::ToggleDevtools),
-        action("Hiện/ẩn thanh dấu trang\tCtrl+Shift+B", Command::ToggleBookmarksBar),
+        action(
+            "Hiện/ẩn thanh dấu trang\tCtrl+Shift+B",
+            Command::ToggleBookmarksBar,
+        ),
         Item::Separator,
     ];
     if !browser.is_incognito() {
@@ -160,11 +182,22 @@ fn main_items(browser: &Browser) -> Vec<Item> {
 }
 
 fn tab_items(id: TabId, browser: &Browser) -> Vec<Item> {
-    let Some(tab) = browser.tabs().get(id) else { return Vec::new() };
+    let Some(tab) = browser.tabs().get(id) else {
+        return Vec::new();
+    };
     let mut items = vec![
-        action("Tải lại", Command::Reload { tab: Some(id), bypass_cache: false }),
+        action(
+            "Tải lại",
+            Command::Reload {
+                tab: Some(id),
+                bypass_cache: false,
+            },
+        ),
         action("Nhân đôi", Command::DuplicateTab { tab: id }),
-        action(if tab.pinned { "Bỏ ghim" } else { "Ghim" }, Command::TogglePinned { tab: id }),
+        action(
+            if tab.pinned { "Bỏ ghim" } else { "Ghim" },
+            Command::TogglePinned { tab: id },
+        ),
     ];
     if tab.view.is_some() && browser.tabs().active_id() != Some(id) {
         items.push(action("Cho ngủ đông", Command::SuspendTab { tab: id }));
@@ -173,7 +206,10 @@ fn tab_items(id: TabId, browser: &Browser) -> Vec<Item> {
         Item::Separator,
         action("Đóng", Command::CloseTab { tab: Some(id) }),
         action("Đóng các thẻ khác", Command::CloseOtherTabs { tab: id }),
-        action("Đóng các thẻ bên phải", Command::CloseTabsToRight { tab: id }),
+        action(
+            "Đóng các thẻ bên phải",
+            Command::CloseTabsToRight { tab: id },
+        ),
         Item::Separator,
         action("Mở lại thẻ vừa đóng", Command::ReopenClosedTab),
     ]);
@@ -186,7 +222,11 @@ fn fill_items(browser: &Browser) -> Result<Vec<Item>, CoreError> {
         .into_iter()
         .take(MAX_ITEMS)
         .map(|login| {
-            let name = if login.username.is_empty() { "(không có tên)" } else { &login.username };
+            let name = if login.username.is_empty() {
+                "(không có tên)"
+            } else {
+                &login.username
+            };
             action(name, Command::FillLogin { id: login.id })
         })
         .collect();
@@ -203,7 +243,12 @@ fn fill_items(browser: &Browser) -> Result<Vec<Item>, CoreError> {
             .filter_map(field)
             .collect::<Vec<_>>()
             .join(", ");
-        action(&format!("Địa chỉ: {label}"), Command::FillAddress { guid: address.guid.clone() })
+        action(
+            &format!("Địa chỉ: {label}"),
+            Command::FillAddress {
+                guid: address.guid.clone(),
+            },
+        )
     }));
     items.push(Item::Separator);
     items.push(open_page("Quản lý mật khẩu…", InternalPage::Passwords));
@@ -212,16 +257,25 @@ fn fill_items(browser: &Browser) -> Result<Vec<Item>, CoreError> {
 
 fn find(nodes: &[BookmarkNode], id: BookmarkId) -> Option<&BookmarkNode> {
     nodes.iter().find_map(|node| {
-        if node.bookmark.id == id { Some(node) } else { find(&node.children, id) }
+        if node.bookmark.id == id {
+            Some(node)
+        } else {
+            find(&node.children, id)
+        }
     })
 }
 
 fn bookmark_items(tree: &[BookmarkNode], id: BookmarkId) -> Vec<Item> {
-    let Some(node) = find(tree, id) else { return Vec::new() };
+    let Some(node) = find(tree, id) else {
+        return Vec::new();
+    };
     let open = match &node.bookmark.url {
         Some(url) => action(
             "Mở trong thẻ mới",
-            Command::OpenUrl { url: url.clone(), disposition: Disposition::ForegroundTab },
+            Command::OpenUrl {
+                url: url.clone(),
+                disposition: Disposition::ForegroundTab,
+            },
         ),
         None => action("Mở tất cả", Command::OpenBookmarkFolder { id }),
     };
@@ -242,10 +296,17 @@ fn folder_items(nodes: &[BookmarkNode]) -> Vec<Item> {
         .take(MAX_ITEMS)
         .map(|BookmarkNode { bookmark, children }| match &bookmark.url {
             Some(url) => {
-                let label = if bookmark.title.is_empty() { url } else { &bookmark.title };
+                let label = if bookmark.title.is_empty() {
+                    url
+                } else {
+                    &bookmark.title
+                };
                 action(
                     label,
-                    Command::OpenUrl { url: url.clone(), disposition: Disposition::CurrentTab },
+                    Command::OpenUrl {
+                        url: url.clone(),
+                        disposition: Disposition::CurrentTab,
+                    },
                 )
             }
             None => Item::Folder(bookmark.title.clone(), folder_items(children)),
@@ -276,16 +337,17 @@ impl MenuBar {
         let mut item = |label: &str, shortcut: &str, chord: KeyChord| {
             let command = command_for(chord)?;
             let accelerator: Option<Accelerator> = shortcut.parse().ok();
-            let item = MenuItem::with_id(
-                format!("bar:{}", commands.len()),
-                label,
-                true,
-                accelerator,
-            );
+            let item =
+                MenuItem::with_id(format!("bar:{}", commands.len()), label, true, accelerator);
             commands.push(command);
             Some(item)
         };
-        let chord = |shift, key| KeyChord { ctrl: true, shift, alt: false, key };
+        let chord = |shift, key| KeyChord {
+            ctrl: true,
+            shift,
+            alt: false,
+            key,
+        };
         let letter = |letter| chord(false, Key::Char(letter));
         let shifted = |letter| chord(true, Key::Char(letter));
 
@@ -301,12 +363,22 @@ impl MenuBar {
             (&file, "Đóng cửa sổ", "Cmd+Shift+W", shifted('W')),
             (&file, "In…", "Cmd+P", letter('P')),
             (&view, "Tải lại", "Cmd+R", letter('R')),
-            (&view, "Tải lại bỏ qua bộ nhớ đệm", "Cmd+Shift+R", shifted('R')),
+            (
+                &view,
+                "Tải lại bỏ qua bộ nhớ đệm",
+                "Cmd+Shift+R",
+                shifted('R'),
+            ),
             (&view, "Phóng to", "Cmd+=", letter('=')),
             (&view, "Thu nhỏ", "Cmd+-", letter('-')),
             (&view, "Kích thước gốc", "Cmd+0", letter('0')),
             (&view, "Thanh dấu trang", "Cmd+Shift+B", shifted('B')),
-            (&view, "Công cụ cho nhà phát triển", "Cmd+Shift+I", shifted('I')),
+            (
+                &view,
+                "Công cụ cho nhà phát triển",
+                "Cmd+Shift+I",
+                shifted('I'),
+            ),
             (&go, "Lịch sử", "Cmd+H", letter('H')),
             (&go, "Tệp tải xuống", "Cmd+J", letter('J')),
             (&go, "Dấu trang", "Cmd+Shift+O", shifted('O')),
@@ -321,7 +393,11 @@ impl MenuBar {
             }
         }
         for digit in '1'..='9' {
-            let label = if digit == '9' { "Thẻ cuối".into() } else { format!("Thẻ {digit}") };
+            let label = if digit == '9' {
+                "Thẻ cuối".into()
+            } else {
+                format!("Thẻ {digit}")
+            };
             if let Some(item) = item(&label, &format!("Cmd+{digit}"), letter(digit)) {
                 go.append(&item)?;
             }
@@ -354,11 +430,16 @@ impl MenuBar {
         )?;
         let menu = Menu::with_items(&[&application, &file, &edit, &view, &go])?;
         menu.init_for_nsapp();
-        Ok(Self { _menu: menu, commands })
+        Ok(Self {
+            _menu: menu,
+            commands,
+        })
     }
 
     pub fn command(&self, id: &MenuId) -> Option<Command> {
-        self.commands.get(id.0.strip_prefix("bar:")?.parse::<usize>().ok()?).cloned()
+        self.commands
+            .get(id.0.strip_prefix("bar:")?.parse::<usize>().ok()?)
+            .cloned()
     }
 }
 

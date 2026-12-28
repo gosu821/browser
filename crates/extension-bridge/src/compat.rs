@@ -20,7 +20,10 @@ pub struct Compatibility {
 pub fn analyze(manifest: &Manifest, native: bool) -> Compatibility {
     if native {
         return if manifest.manifest_version >= 3 {
-            Compatibility { support: Support::Full, limitations: Vec::new() }
+            Compatibility {
+                support: Support::Full,
+                limitations: Vec::new(),
+            }
         } else {
             Compatibility {
                 support: Support::Unsupported,
@@ -35,8 +38,14 @@ pub fn analyze(manifest: &Manifest, native: bool) -> Compatibility {
             limitations.push(what.to_owned());
         }
     };
-    lacks(manifest.background.is_some(), "Phần chạy nền (service worker/background)");
-    lacks(manifest.action.is_some(), "Nút và cửa sổ popup trên thanh công cụ");
+    lacks(
+        manifest.background.is_some(),
+        "Phần chạy nền (service worker/background)",
+    );
+    lacks(
+        manifest.action.is_some(),
+        "Nút và cửa sổ popup trên thanh công cụ",
+    );
     lacks(
         manifest.options_page.is_some() || manifest.options_ui.is_some(),
         "Trang tùy chọn của tiện ích",
@@ -47,7 +56,10 @@ pub fn analyze(manifest: &Manifest, native: bool) -> Compatibility {
             || manifest.has_permission("declarativeNetRequest"),
         "Chặn hoặc sửa yêu cầu mạng",
     );
-    lacks(manifest.chrome_url_overrides.is_some(), "Thay trang thẻ mới");
+    lacks(
+        manifest.chrome_url_overrides.is_some(),
+        "Thay trang thẻ mới",
+    );
     lacks(manifest.devtools_page.is_some(), "Bảng trong DevTools");
     lacks(manifest.side_panel.is_some(), "Bảng điều khiển bên cạnh");
 
@@ -56,7 +68,10 @@ pub fn analyze(manifest: &Manifest, native: bool) -> Compatibility {
         (false, true) => Support::Full,
         (false, false) => Support::Partial,
     };
-    Compatibility { support, limitations }
+    Compatibility {
+        support,
+        limitations,
+    }
 }
 
 #[cfg(test)]
@@ -77,9 +92,15 @@ mod tests {
 
         let mixed = format!(r#"{scripts},"background":{{"service_worker":"b.js"}}"#);
         let result = analyze(&manifest(&mixed), false);
-        assert_eq!((result.support, result.limitations.len()), (Support::Partial, 1));
+        assert_eq!(
+            (result.support, result.limitations.len()),
+            (Support::Partial, 1)
+        );
 
-        assert_eq!(analyze(&manifest(r#","action":{}"#), false).support, Support::Unsupported);
+        assert_eq!(
+            analyze(&manifest(r#","action":{}"#), false).support,
+            Support::Unsupported
+        );
         assert_eq!(analyze(&manifest(&mixed), true).support, Support::Full);
     }
 }

@@ -59,7 +59,9 @@ fn context(origin: &str, username: &str) -> String {
 impl Store {
     /// Thêm hoặc cập nhật mật khẩu. Trả về `false` nếu URL không thể gắn mật khẩu.
     pub fn save_login(&self, vault: &Vault, login: &NewLogin<'_>) -> Result<bool> {
-        let Some(origin) = login_origin(login.url) else { return Ok(false) };
+        let Some(origin) = login_origin(login.url) else {
+            return Ok(false);
+        };
         let secret = vault.seal(login.password, &context(&origin, login.username))?;
         self.connection
             .prepare_cached(
@@ -74,7 +76,9 @@ impl Store {
     /// Như [`Store::save_login`] nhưng không ghi đè mật khẩu đã có: bản lưu trong trình
     /// duyệt này có thể mới hơn bản đang được nhập.
     pub fn import_login(&self, vault: &Vault, login: &NewLogin<'_>) -> Result<bool> {
-        let Some(origin) = login_origin(login.url) else { return Ok(false) };
+        let Some(origin) = login_origin(login.url) else {
+            return Ok(false);
+        };
         if self.find_login(&origin, login.username)?.is_some() {
             return Ok(false);
         }
@@ -93,7 +97,9 @@ impl Store {
 
     /// Tài khoản đã lưu cho đúng nguồn gốc của `url`; tài khoản dùng gần nhất đứng đầu.
     pub fn logins_for(&self, url: &str) -> Result<Vec<LoginSummary>> {
-        let Some(origin) = login_origin(url) else { return Ok(Vec::new()) };
+        let Some(origin) = login_origin(url) else {
+            return Ok(Vec::new());
+        };
         let mut statement = self.connection.prepare_cached(
             "SELECT id, origin, username, last_used_ms FROM logins
              WHERE origin = ?1 ORDER BY last_used_ms DESC, username",
@@ -116,37 +122,55 @@ impl Store {
     pub fn reveal_login(&self, vault: &Vault, id: i64) -> Result<Login> {
         let (origin, username, secret): (String, String, Vec<u8>) = self
             .connection
-            .query_row("SELECT origin, username, secret FROM logins WHERE id = ?1", [id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
+            .query_row(
+                "SELECT origin, username, secret FROM logins WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
             .optional()?
             .ok_or(StoreError::NotFound)?;
         let password = vault.unseal(&secret, &context(&origin, &username))?;
-        Ok(Login { origin, username, password })
+        Ok(Login {
+            origin,
+            username,
+            password,
+        })
     }
 
     pub fn touch_login(&self, id: i64, now_ms: i64) -> Result<()> {
-        self.connection
-            .execute("UPDATE logins SET last_used_ms = ?2 WHERE id = ?1", params![id, now_ms])?;
+        self.connection.execute(
+            "UPDATE logins SET last_used_ms = ?2 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
         Ok(())
     }
 
     pub fn remove_login(&self, id: i64) -> Result<()> {
-        let removed = self.connection.execute("DELETE FROM logins WHERE id = ?1", [id])?;
-        if removed == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+        let removed = self
+            .connection
+            .execute("DELETE FROM logins WHERE id = ?1", [id])?;
+        if removed == 0 {
+            Err(StoreError::NotFound)
+        } else {
+            Ok(())
+        }
     }
 
     /// Ghi nhớ lựa chọn "Không bao giờ lưu cho trang này".
     pub fn exclude_login_origin(&self, url: &str) -> Result<()> {
         if let Some(origin) = login_origin(url) {
-            self.connection
-                .execute("INSERT OR IGNORE INTO login_exclusions (origin) VALUES (?1)", [origin])?;
+            self.connection.execute(
+                "INSERT OR IGNORE INTO login_exclusions (origin) VALUES (?1)",
+                [origin],
+            )?;
         }
         Ok(())
     }
 
     pub fn is_login_excluded(&self, url: &str) -> Result<bool> {
-        let Some(origin) = login_origin(url) else { return Ok(true) };
+        let Some(origin) = login_origin(url) else {
+            return Ok(true);
+        };
         Ok(self.connection.query_row(
             "SELECT EXISTS (SELECT 1 FROM login_exclusions WHERE origin = ?1)",
             [origin],
@@ -169,30 +193,59 @@ mod tests {
     use super::*;
 
     fn login<'a>(url: &'a str, password: &'a str) -> NewLogin<'a> {
-        NewLogin { url, username: "an", password, created_ms: 1 }
+        NewLogin {
+            url,
+            username: "an",
+            password,
+            created_ms: 1,
+        }
     }
 
     #[test]
     fn passwords_are_bound_to_their_exact_origin() {
         let store = Store::open_in_memory().unwrap();
         let vault = Vault::ephemeral();
-        assert!(store.save_login(&vault, &login("https://a.vn/dang-nhap?x=1", "p1")).unwrap());
+        assert!(
+            store
+                .save_login(&vault, &login("https://a.vn/dang-nhap?x=1", "p1"))
+                .unwrap()
+        );
         assert_eq!(store.logins_for("https://a.vn/khac").unwrap().len(), 1);
-        for other in ["http://a.vn/", "https://a.vn:8443/", "https://b.a.vn/", "about:blank"] {
+        for other in [
+            "http://a.vn/",
+            "https://a.vn:8443/",
+            "https://b.a.vn/",
+            "about:blank",
+        ] {
             assert!(store.logins_for(other).unwrap().is_empty(), "{other}");
         }
-        assert!(!store.save_login(&vault, &login("about:blank", "p")).unwrap());
+        assert!(
+            !store
+                .save_login(&vault, &login("about:blank", "p"))
+                .unwrap()
+        );
     }
 
     #[test]
     fn saving_overwrites_but_importing_does_not() {
         let store = Store::open_in_memory().unwrap();
         let vault = Vault::ephemeral();
-        store.save_login(&vault, &login("https://a.vn/", "cũ")).unwrap();
-        store.save_login(&vault, &login("https://a.vn/", "mới")).unwrap();
-        assert!(!store.import_login(&vault, &login("https://a.vn/", "nhập")).unwrap());
+        store
+            .save_login(&vault, &login("https://a.vn/", "cũ"))
+            .unwrap();
+        store
+            .save_login(&vault, &login("https://a.vn/", "mới"))
+            .unwrap();
+        assert!(
+            !store
+                .import_login(&vault, &login("https://a.vn/", "nhập"))
+                .unwrap()
+        );
         let id = store.logins_for("https://a.vn/").unwrap()[0].id;
-        assert_eq!(store.reveal_login(&vault, id).unwrap().password.as_str(), "mới");
+        assert_eq!(
+            store.reveal_login(&vault, id).unwrap().password.as_str(),
+            "mới"
+        );
     }
 
     #[test]
@@ -200,9 +253,18 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("db");
         let store = Store::open(&path).unwrap();
-        store.save_login(&Vault::ephemeral(), &login("https://a.vn/", "bi-mat-tuyet-doi")).unwrap();
+        store
+            .save_login(
+                &Vault::ephemeral(),
+                &login("https://a.vn/", "bi-mat-tuyet-doi"),
+            )
+            .unwrap();
         drop(store);
         let bytes = std::fs::read(&path).unwrap();
-        assert!(!bytes.windows(16).any(|window| window == b"bi-mat-tuyet-doi"));
+        assert!(
+            !bytes
+                .windows(16)
+                .any(|window| window == b"bi-mat-tuyet-doi")
+        );
     }
 }

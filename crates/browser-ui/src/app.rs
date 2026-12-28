@@ -75,7 +75,9 @@ fn core_sink(proxy: &Proxy) -> CoreSink {
     // `EventLoopProxy` là `Send` nhưng không `Sync` trên mọi nền tảng.
     let proxy = Mutex::new(proxy.clone());
     Arc::new(move |event| {
-        let proxy = proxy.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let proxy = proxy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         // Lỗi ở đây nghĩa là event loop đã kết thúc: trình duyệt đang thoát.
         let _ = proxy.send_event(UserEvent::Core(event));
     })
@@ -124,11 +126,22 @@ impl App {
             Arc::new(move |event| sink(CoreEvent::Engine(event)))
         };
         let engine = create_engine(engine, host.clone(), engine_sink, router.policy())?;
-        let browser =
-            Browser::new(BrowserParts { engine, profile, router, sink, runtime, http: Http::new()? })?;
+        let browser = Browser::new(BrowserParts {
+            engine,
+            profile,
+            router,
+            sink,
+            runtime,
+            http: Http::new()?,
+        })?;
 
         let (width, height) = window_size(&window);
-        let whole = Bounds { x: 0.0, y: 0.0, width, height };
+        let whole = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        };
         let interface = Interface::new(&host, whole, {
             let proxy = proxy.clone();
             move |message| {
@@ -146,7 +159,10 @@ impl App {
             proxy,
             presenter: Presenter::default(),
             popup: None,
-            layout: Layout { interface: Some(whole), page: whole },
+            layout: Layout {
+                interface: Some(whole),
+                page: whole,
+            },
             area: ContentArea::Interface,
             overlay: 0.0,
             title: String::new(),
@@ -292,16 +308,19 @@ impl App {
                 self.window.set_focus();
             }
             Effect::SetFullscreen(fullscreen) => {
-                self.window.set_fullscreen(fullscreen.then(|| Fullscreen::Borderless(None)));
+                self.window
+                    .set_fullscreen(fullscreen.then(|| Fullscreen::Borderless(None)));
             }
             Effect::OpenIncognitoWindow => {
                 if let Err(error) = open_incognito_window(self.browser.engine_kind()) {
-                    self.interface.toast(&format!("Không mở được cửa sổ ẩn danh: {error}"));
+                    self.interface
+                        .toast(&format!("Không mở được cửa sổ ẩn danh: {error}"));
                 }
             }
             Effect::OpenPath(path) => {
                 if let Err(error) = open::that_detached(&path) {
-                    self.interface.toast(&format!("Không mở được {}: {error}", path.display()));
+                    self.interface
+                        .toast(&format!("Không mở được {}: {error}", path.display()));
                 }
             }
             Effect::ImportCookies(cookies) => {
@@ -323,7 +342,8 @@ impl App {
             let _ = self.proxy.send_event(UserEvent::ImportCookies);
         } else if self.failed_cookies > 0 {
             let failed = std::mem::take(&mut self.failed_cookies);
-            self.interface.toast(&format!("{failed} cookie không nạp được"));
+            self.interface
+                .toast(&format!("{failed} cookie không nạp được"));
         }
     }
 

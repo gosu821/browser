@@ -9,8 +9,8 @@ use std::{
 
 use block2::RcBlock;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
-    rc::Retained, runtime::NSObjectProtocol, runtime::ProtocolObject, sel,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+    runtime::NSObjectProtocol, runtime::ProtocolObject, sel,
 };
 use objc2_foundation::{NSError, NSObject, NSString};
 use objc2_web_kit::{
@@ -98,9 +98,15 @@ pub fn configure_downloads<'a>(
     let on_gone = sink.clone();
     builder
         .with_download_started_handler(move |url, path| {
-            let suggested_name =
-                path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            match policy(&DownloadRequest { view: Some(view), url, suggested_name }) {
+            let suggested_name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match policy(&DownloadRequest {
+                view: Some(view),
+                url,
+                suggested_name,
+            }) {
                 DownloadDecision::TakeOver => false,
                 DownloadDecision::Native(destination) => {
                     *path = destination;
@@ -282,8 +288,10 @@ impl EngineState {
     }
 
     pub fn refresh_process_ids(&mut self, views: &HashMap<ViewId, WebView>) {
-        self.processes =
-            views.iter().filter_map(|(id, view)| Some((*id, web_process_id(view)?))).collect();
+        self.processes = views
+            .iter()
+            .filter_map(|(id, view)| Some((*id, web_process_id(view)?)))
+            .collect();
     }
 }
 
@@ -316,7 +324,9 @@ define_class!(
         fn did_receive(&self, _controller: &WKUserContentController, message: &WKScriptMessage) {
             // SAFETY: gọi trên luồng chính bởi WebKit.
             let body = unsafe { message.body() };
-            let Ok(text) = body.downcast::<NSString>() else { return };
+            let Ok(text) = body.downcast::<NSString>() else {
+                return;
+            };
             if let Some((world, body)) = text.to_string().split_once('\n') {
                 (self.ivars().sink)(EngineEvent::UserScriptMessage {
                     world: world.to_owned(),
@@ -346,7 +356,13 @@ impl InstalledScripts {
             .set_ivars(MessageHandlerIvars { sink: sink.clone() });
         // SAFETY: `init` của NSObject luôn thành công.
         let handler: Retained<ExtensionMessageHandler> = unsafe { msg_send![super(handler), init] };
-        Self { mtm, controller, handler, scripts: Vec::new(), worlds: BTreeSet::new() }
+        Self {
+            mtm,
+            controller,
+            handler,
+            scripts: Vec::new(),
+            worlds: BTreeSet::new(),
+        }
     }
 
     fn world(&self, name: &str) -> Retained<WKContentWorld> {

@@ -48,7 +48,9 @@ async fn receive(stream: impl AsyncRead + Unpin, sink: CoreSink) {
     let mut stream = stream.take(MAX_MESSAGE);
     let read = time::timeout(TIMEOUT, stream.read_to_string(&mut message)).await;
     if matches!(read, Ok(Ok(_))) {
-        sink(CoreEvent::OpenRequested(message.lines().map(str::to_owned).collect()));
+        sink(CoreEvent::OpenRequested(
+            message.lines().map(str::to_owned).collect(),
+        ));
     }
 }
 
@@ -96,7 +98,11 @@ mod platform {
 
     fn pipe_name(root: &Path) -> String {
         let digest = Sha256::digest(root.to_string_lossy().as_bytes());
-        let id: String = digest.iter().take(12).map(|byte| format!("{byte:02x}")).collect();
+        let id: String = digest
+            .iter()
+            .take(12)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         format!(r"\\.\pipe\oxide-{id}")
     }
 
@@ -107,8 +113,9 @@ mod platform {
     pub async fn serve(root: &Path, sink: CoreSink) -> io::Result<()> {
         let name = pipe_name(root);
         // `first_pipe_instance` ngăn chương trình khác tạo trước ống cùng tên để nghe lén.
-        let mut server: NamedPipeServer =
-            ServerOptions::new().first_pipe_instance(true).create(&name)?;
+        let mut server: NamedPipeServer = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&name)?;
         loop {
             server.connect().await?;
             let next = ServerOptions::new().create(&name)?;
@@ -126,7 +133,10 @@ mod tests {
     #[test]
     fn urls_reach_the_running_instance() {
         let root = tempfile::tempdir().unwrap();
-        assert!(matches!(hand_over(root.path(), &[]), Err(CoreError::ProfileInUse)));
+        assert!(matches!(
+            hand_over(root.path(), &[]),
+            Err(CoreError::ProfileInUse)
+        ));
 
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (sender, received) = mpsc::channel();

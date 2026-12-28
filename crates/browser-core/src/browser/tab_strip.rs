@@ -2,8 +2,7 @@ use browser_engine::{ViewId, ViewOptions};
 
 use super::{Browser, Result};
 use crate::{
-    Disposition, Effect, InternalPage, Location, SavedTab, Session, Tab, TabId,
-    tabs::Position,
+    Disposition, Effect, InternalPage, Location, SavedTab, Session, Tab, TabId, tabs::Position,
 };
 
 impl Browser {
@@ -32,14 +31,17 @@ impl Browser {
             Disposition::CurrentTab => self.go_to(location),
             Disposition::ForegroundTab | Disposition::BackgroundTab => {
                 let foreground = disposition == Disposition::ForegroundTab;
-                self.open_tab(location, self.tabs.active_id(), foreground).map(drop)
+                self.open_tab(location, self.tabs.active_id(), foreground)
+                    .map(drop)
             }
         }
     }
 
     /// URL từ dòng lệnh hoặc ứng dụng khác.
     pub(super) fn open_from_outside(&mut self, input: &str) {
-        let Some(location) = self.search.destination(input) else { return };
+        let Some(location) = self.search.destination(input) else {
+            return;
+        };
         if let Err(error) = self.open_tab(location, None, true) {
             self.toast(error.to_string());
         }
@@ -56,7 +58,9 @@ impl Browser {
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Ok(());
         }
-        let Some(opener) = self.tabs.by_view(opener).map(|tab| tab.id) else { return Ok(()) };
+        let Some(opener) = self.tabs.by_view(opener).map(|tab| tab.id) else {
+            return Ok(());
+        };
         self.open_tab(Location::Web(url.to_owned()), Some(opener), foreground)?;
         self.save_session();
         Ok(())
@@ -65,24 +69,33 @@ impl Browser {
     /// Mở trang nội bộ, dùng lại tab đang có trang đó hoặc trang thẻ mới đang trống.
     pub(super) fn open_page(&mut self, page: InternalPage) -> Result {
         let location = Location::Internal(page);
-        let existing = self.tabs.iter().find(|tab| tab.location == location).map(|tab| tab.id);
+        let existing = self
+            .tabs
+            .iter()
+            .find(|tab| tab.location == location)
+            .map(|tab| tab.id);
         if let Some(tab) = existing {
             return self.activate(tab);
         }
         if self.tabs.active().is_some_and(Tab::is_new_tab_page) {
             return self.go_to(location);
         }
-        self.open_tab(location, self.tabs.active_id(), true).map(drop)
+        self.open_tab(location, self.tabs.active_id(), true)
+            .map(drop)
     }
 
     /// Tạo WebView cho tab web chưa có, tức là đánh thức nó.
     pub(super) fn ensure_view(&mut self, id: TabId) -> Result<Option<ViewId>> {
         self.refresh_user_scripts();
-        let Some(tab) = self.tabs.get_mut(id) else { return Ok(None) };
+        let Some(tab) = self.tabs.get_mut(id) else {
+            return Ok(None);
+        };
         if tab.view.is_some() {
             return Ok(tab.view);
         }
-        let Some(url) = tab.location.web_url() else { return Ok(None) };
+        let Some(url) = tab.location.web_url() else {
+            return Ok(None);
+        };
         let view = self.engine.create_view(ViewOptions {
             url: url.to_owned(),
             bounds: self.content_bounds,
@@ -117,7 +130,8 @@ impl Browser {
 
     fn leave_page_fullscreen(&mut self) {
         if std::mem::take(&mut self.page_fullscreen) {
-            self.effects.push(Effect::SetFullscreen(self.window_fullscreen));
+            self.effects
+                .push(Effect::SetFullscreen(self.window_fullscreen));
         }
     }
 
@@ -150,7 +164,10 @@ impl Browser {
     }
 
     /// Tab ghim được giữ lại, như Chrome.
-    pub(super) fn close_tabs_where(&mut self, should_close: impl Fn(usize, TabId) -> bool) -> Result {
+    pub(super) fn close_tabs_where(
+        &mut self,
+        should_close: impl Fn(usize, TabId) -> bool,
+    ) -> Result {
         let closing: Vec<TabId> = self
             .tabs
             .iter()
@@ -158,24 +175,42 @@ impl Browser {
             .filter(|(index, tab)| !tab.pinned && should_close(*index, tab.id))
             .map(|(_, tab)| tab.id)
             .collect();
-        let survivor = self.tabs.iter().rev().map(|tab| tab.id).find(|id| !closing.contains(id));
+        let survivor = self
+            .tabs
+            .iter()
+            .rev()
+            .map(|tab| tab.id)
+            .find(|id| !closing.contains(id));
         if let Some(survivor) = survivor
-            && self.tabs.active_id().is_some_and(|active| closing.contains(&active))
+            && self
+                .tabs
+                .active_id()
+                .is_some_and(|active| closing.contains(&active))
         {
             self.activate(survivor)?;
         }
-        closing.into_iter().rev().try_for_each(|tab| self.close_tab(tab))
+        closing
+            .into_iter()
+            .rev()
+            .try_for_each(|tab| self.close_tab(tab))
     }
 
     pub(super) fn reopen_closed_tab(&mut self) -> Result {
-        let Some((index, saved)) = self.tabs.take_closed() else { return Ok(()) };
+        let Some((index, saved)) = self.tabs.take_closed() else {
+            return Ok(());
+        };
         let id = self.insert_saved(saved, Position::Index(index));
         self.activate(id)
     }
 
     pub(super) fn duplicate_tab(&mut self, id: TabId) -> Result {
-        let Some(tab) = self.tabs.get(id) else { return Ok(()) };
-        let saved = SavedTab { pinned: false, ..SavedTab::from(tab) };
+        let Some(tab) = self.tabs.get(id) else {
+            return Ok(());
+        };
+        let saved = SavedTab {
+            pinned: false,
+            ..SavedTab::from(tab)
+        };
         let index = self.tabs.index_of(id).map_or(usize::MAX, |index| index + 1);
         let copy = self.insert_saved(saved, Position::Index(index));
         self.activate(copy)
@@ -197,5 +232,4 @@ impl Browser {
             .collect();
         ids.get(session.active).or(ids.first()).copied()
     }
-
 }

@@ -33,7 +33,12 @@ impl Store {
                      use_count = MAX(use_count, excluded.use_count),
                      last_used_ms = MAX(last_used_ms, excluded.last_used_ms)",
             )?
-            .execute(params![entry.field, entry.value, entry.use_count, entry.last_used_ms])?;
+            .execute(params![
+                entry.field,
+                entry.value,
+                entry.use_count,
+                entry.last_used_ms
+            ])?;
         Ok(())
     }
 
@@ -64,21 +69,31 @@ impl Store {
     }
 
     pub fn address_profiles(&self) -> Result<Vec<AddressProfile>> {
-        let mut statement =
-            self.connection.prepare_cached("SELECT guid, fields FROM address_profiles")?;
-        let rows = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT guid, fields FROM address_profiles")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
         rows.map(|row| {
             let (guid, fields) = row?;
-            Ok(AddressProfile { guid, fields: serde_json::from_str(&fields)? })
+            Ok(AddressProfile {
+                guid,
+                fields: serde_json::from_str(&fields)?,
+            })
         })
         .collect()
     }
 
     pub fn remove_address_profile(&self, guid: &str) -> Result<()> {
-        let removed =
-            self.connection.execute("DELETE FROM address_profiles WHERE guid = ?1", [guid])?;
-        if removed == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+        let removed = self
+            .connection
+            .execute("DELETE FROM address_profiles WHERE guid = ?1", [guid])?;
+        if removed == 0 {
+            Err(StoreError::NotFound)
+        } else {
+            Ok(())
+        }
     }
 
     pub fn clear_autofill(&self) -> Result<()> {

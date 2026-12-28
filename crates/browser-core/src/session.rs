@@ -23,7 +23,10 @@ impl Session {
     pub fn capture(tabs: &TabManager) -> Self {
         Self {
             tabs: tabs.iter().map(SavedTab::from).collect(),
-            active: tabs.active_id().and_then(|id| tabs.index_of(id)).unwrap_or_default(),
+            active: tabs
+                .active_id()
+                .and_then(|id| tabs.index_of(id))
+                .unwrap_or_default(),
         }
     }
 

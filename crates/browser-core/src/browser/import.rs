@@ -36,7 +36,10 @@ impl Browser {
             extensions_dir: self.profile.paths.extensions(),
             native_extensions: self.engine.runs_extensions_natively(),
         };
-        self.import = ImportStatus { running: true, ..ImportStatus::default() };
+        self.import = ImportStatus {
+            running: true,
+            ..ImportStatus::default()
+        };
         let (paths, sink) = (self.profile.paths.clone(), self.sink.clone());
         self.spawn_blocking(move || {
             let progress = sink.clone();
@@ -76,8 +79,10 @@ impl Browser {
         self.import.report = Some(report);
 
         // Luồng nhập đã ghi thẳng vào cơ sở dữ liệu, kể cả công cụ tìm kiếm mặc định.
-        let settings =
-            Settings { imported_from_chrome: true, ..self.profile.store.settings()? };
+        let settings = Settings {
+            imported_from_chrome: true,
+            ..self.profile.store.settings()?
+        };
         self.save_settings(settings)?;
         self.search.engines = self.profile.store.search_engines()?;
         self.extensions_changed();
@@ -113,8 +118,9 @@ impl Browser {
 
     fn queue_cookies(&mut self, cookies: Vec<ImportedCookie>) {
         if !cookies.is_empty() {
-            self.effects
-                .push(Effect::ImportCookies(cookies.into_iter().map(to_engine_cookie).collect()));
+            self.effects.push(Effect::ImportCookies(
+                cookies.into_iter().map(to_engine_cookie).collect(),
+            ));
         }
     }
 }

@@ -6,8 +6,9 @@ use crate::{ExtensionError, Result};
 const ID_BYTES: usize = 16;
 const SIGNATURE_CONTEXT: &[u8] = b"CRX3 SignedData\0";
 /// DER của `AlgorithmIdentifier { rsaEncryption, NULL }`.
-const RSA_ALGORITHM: &[u8] =
-    &[0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+const RSA_ALGORITHM: &[u8] = &[
+    0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+];
 
 /// ID tiện ích gồm 32 chữ cái từ `a` tới `p`.
 pub fn is_extension_id(id: &str) -> bool {
@@ -25,7 +26,9 @@ impl<'a> CrxPackage<'a> {
     /// Kiểm tra gói được ký bởi đúng khóa sinh ra ID của nó, để không gói nào mạo danh được
     /// tiện ích khác (và đọc dữ liệu của tiện ích đó).
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
-        let rest = bytes.strip_prefix(b"Cr24").ok_or(ExtensionError::InvalidCrx("sai dấu hiệu"))?;
+        let rest = bytes
+            .strip_prefix(b"Cr24")
+            .ok_or(ExtensionError::InvalidCrx("sai dấu hiệu"))?;
         let (version, rest) = read_u32(rest)?;
         if version != 3 {
             return Err(ExtensionError::InvalidCrx("chỉ hỗ trợ CRX phiên bản 3"));
@@ -73,7 +76,10 @@ impl<'a> CrxPackage<'a> {
                 .ok_or(ExtensionError::InvalidCrx("khóa công khai không phải RSA"))?;
             return UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key)
                 .verify(&message, signature)
-                .map(|()| Self { id: encode_id(id_bytes), zip })
+                .map(|()| Self {
+                    id: encode_id(id_bytes),
+                    zip,
+                })
                 .map_err(|_| ExtensionError::BadSignature);
         }
         Err(ExtensionError::BadSignature)
@@ -89,8 +95,9 @@ fn encode_id(bytes: &[u8]) -> String {
 }
 
 fn read_u32(bytes: &[u8]) -> Result<(u32, &[u8])> {
-    let (value, rest) =
-        bytes.split_first_chunk::<4>().ok_or(ExtensionError::InvalidCrx("tệp bị cắt cụt"))?;
+    let (value, rest) = bytes
+        .split_first_chunk::<4>()
+        .ok_or(ExtensionError::InvalidCrx("tệp bị cắt cụt"))?;
     Ok((u32::from_le_bytes(*value), rest))
 }
 
@@ -146,7 +153,9 @@ fn der_value(bytes: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
     if length.len() > 4 {
         return None;
     }
-    let length = length.iter().fold(0usize, |total, byte| (total << 8) | usize::from(*byte));
+    let length = length
+        .iter()
+        .fold(0usize, |total, byte| (total << 8) | usize::from(*byte));
     rest.split_at_checked(length)
 }
 
@@ -193,11 +202,23 @@ pub(crate) mod tests {
         ]
         .concat();
         let mut signature = vec![0; key.public().modulus_len()];
-        key.sign(&RSA_PKCS1_SHA256, &SystemRandom::new(), &message, &mut signature).unwrap();
+        key.sign(
+            &RSA_PKCS1_SHA256,
+            &SystemRandom::new(),
+            &message,
+            &mut signature,
+        )
+        .unwrap();
         let proof = [field(1, &spki), field(2, &signature)].concat();
         let header = [field(2, &proof), field(10000, &signed_data)].concat();
-        [b"Cr24", &3u32.to_le_bytes()[..], &(header.len() as u32).to_le_bytes(), &header, zip]
-            .concat()
+        [
+            b"Cr24",
+            &3u32.to_le_bytes()[..],
+            &(header.len() as u32).to_le_bytes(),
+            &header,
+            zip,
+        ]
+        .concat()
     }
 
     #[test]
@@ -209,7 +230,10 @@ pub(crate) mod tests {
 
         let mut modified = crx.clone();
         *modified.last_mut().unwrap() ^= 1;
-        assert!(matches!(CrxPackage::parse(&modified), Err(ExtensionError::BadSignature)));
+        assert!(matches!(
+            CrxPackage::parse(&modified),
+            Err(ExtensionError::BadSignature)
+        ));
     }
 
     #[test]

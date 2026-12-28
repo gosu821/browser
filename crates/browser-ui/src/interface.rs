@@ -18,7 +18,9 @@ pub struct Interface {
 
 fn document(nonce: &str) -> String {
     // Thay `{{nonce}}` trước để nội dung của script không bị đụng tới.
-    PAGE.replace("{{nonce}}", nonce).replace("{{style}}", STYLE).replace("{{script}}", SCRIPT)
+    PAGE.replace("{{nonce}}", nonce)
+        .replace("{{style}}", STYLE)
+        .replace("{{script}}", SCRIPT)
 }
 
 impl Interface {
@@ -47,7 +49,10 @@ impl Interface {
                 .with_ipc_handler(move |request| on_message(request.into_body()))
         })?;
         host.economize(&webview);
-        Ok(Self { webview, visible: true })
+        Ok(Self {
+            webview,
+            visible: true,
+        })
     }
 
     pub fn webview(&self) -> &WebView {
@@ -104,10 +109,18 @@ mod tests {
     fn the_document_is_fully_assembled() {
         let page = document("abc");
         assert!(page.contains("script-src 'nonce-abc'"));
-        assert!(page.contains("oxide.apply") || page.contains("apply("));
         assert!(!page.contains("{{"));
         // HTML kết thúc script tại đây dù nó nằm trong chuỗi hay chú thích.
         assert_eq!(page.matches("</script").count(), 1);
         assert!(!SCRIPT.contains("innerHTML"));
+    }
+
+    #[test]
+    fn the_script_exposes_every_entry_point_used_from_rust() {
+        let (_, exposed) = SCRIPT.split_once("window.oxide = {").unwrap();
+        let (exposed, _) = exposed.split_once("};").unwrap();
+        for name in ["apply", "resolve", "reject", "toast", "focusOmnibox"] {
+            assert!(exposed.contains(name), "thiếu oxide.{name}");
+        }
     }
 }

@@ -149,8 +149,13 @@ pub async fn run(
             (plan, Some(response))
         }
     };
-    progress.total.store(plan.total.unwrap_or_default(), Ordering::Relaxed);
-    progress.received.store(plan.segments.iter().map(|s| s.written).sum(), Ordering::Relaxed);
+    progress
+        .total
+        .store(plan.total.unwrap_or_default(), Ordering::Relaxed);
+    progress.received.store(
+        plan.segments.iter().map(|s| s.written).sum(),
+        Ordering::Relaxed,
+    );
 
     match transfer(client, request, &partial, plan, first, progress, stop).await {
         Ok(Outcome::Completed) => {
@@ -181,7 +186,10 @@ async fn probe(
     client: &Client,
     request: &TransferRequest,
 ) -> Result<(Plan, Response), TransferError> {
-    let response = get(client, request).header(RANGE, "bytes=0-").send().await?;
+    let response = get(client, request)
+        .header(RANGE, "bytes=0-")
+        .send()
+        .await?;
     let headers = response.headers();
     let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
     // Máy chủ từ chối `bytes=0-` với tệp rỗng.
@@ -220,12 +228,23 @@ async fn probe(
         _ => 1,
     };
     let segments = split(total, connections);
-    Ok((Plan { validator, total, segments }, response))
+    Ok((
+        Plan {
+            validator,
+            total,
+            segments,
+        },
+        response,
+    ))
 }
 
 fn split(total: Option<u64>, connections: u64) -> Vec<Segment> {
     let Some(total) = total else {
-        return vec![Segment { start: 0, end: None, written: 0 }];
+        return vec![Segment {
+            start: 0,
+            end: None,
+            written: 0,
+        }];
     };
     let size = total.div_ceil(connections).max(1);
     (0..connections)
@@ -238,7 +257,10 @@ fn split(total: Option<u64>, connections: u64) -> Vec<Segment> {
 }
 
 fn get(client: &Client, request: &TransferRequest) -> reqwest::RequestBuilder {
-    client.get(&request.url).headers(request.headers.clone()).header(ACCEPT_ENCODING, "identity")
+    client
+        .get(&request.url)
+        .headers(request.headers.clone())
+        .header(ACCEPT_ENCODING, "identity")
 }
 
 fn create_partial(partial: &Path, total: Option<u64>) -> io::Result<()> {
@@ -262,8 +284,12 @@ async fn transfer(
     progress: &Arc<Progress>,
     mut stop: watch::Receiver<bool>,
 ) -> Result<Outcome, TransferError> {
-    let written: Arc<Vec<AtomicU64>> =
-        Arc::new(plan.segments.iter().map(|segment| AtomicU64::new(segment.written)).collect());
+    let written: Arc<Vec<AtomicU64>> = Arc::new(
+        plan.segments
+            .iter()
+            .map(|segment| AtomicU64::new(segment.written))
+            .collect(),
+    );
     let save = || -> io::Result<()> {
         if plan.validator.is_none() {
             return Ok(());
@@ -277,7 +303,10 @@ async fn transfer(
                 ..*segment
             })
             .collect();
-        let plan = Plan { segments, ..plan.clone() };
+        let plan = Plan {
+            segments,
+            ..plan.clone()
+        };
         fs::write(plan_path(partial), serde_json::to_vec(&plan)?)
     };
 
@@ -392,7 +421,9 @@ impl Worker {
             file.write_all(&chunk[..length])?;
             position += length as u64;
             self.written[self.index].fetch_add(length as u64, Ordering::Relaxed);
-            self.progress.received.fetch_add(length as u64, Ordering::Relaxed);
+            self.progress
+                .received
+                .fetch_add(length as u64, Ordering::Relaxed);
         }
         Ok(())
     }
@@ -440,7 +471,11 @@ mod tests {
             let segments = split(Some(total), connections);
             assert_eq!(segments[0].start, 0);
             assert_eq!(segments.last().unwrap().end, Some(total));
-            assert!(segments.windows(2).all(|pair| pair[0].end == Some(pair[1].start)));
+            assert!(
+                segments
+                    .windows(2)
+                    .all(|pair| pair[0].end == Some(pair[1].start))
+            );
         }
         assert_eq!(split(None, 1)[0].end, None);
     }

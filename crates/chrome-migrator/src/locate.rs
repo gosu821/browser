@@ -24,8 +24,10 @@ pub struct ChromeProfile {
 
 /// Tìm mọi hồ sơ Chrome trên máy; hồ sơ dùng gần nhất đứng đầu.
 pub fn find_profiles() -> Vec<ChromeProfile> {
-    let mut profiles: Vec<_> =
-        user_data_dirs().iter().flat_map(|root| find_profiles_in(root)).collect();
+    let mut profiles: Vec<_> = user_data_dirs()
+        .iter()
+        .flat_map(|root| find_profiles_in(root))
+        .collect();
     profiles.sort_by_key(|profile| !profile.is_last_used);
     profiles
 }
@@ -33,7 +35,9 @@ pub fn find_profiles() -> Vec<ChromeProfile> {
 /// Tìm hồ sơ trong một thư mục `User Data` cụ thể.
 pub fn find_profiles_in(user_data_dir: &Path) -> Vec<ChromeProfile> {
     let local_state = read_json(&user_data_dir.join("Local State"));
-    let last_used = local_state["profile"]["last_used"].as_str().unwrap_or("Default");
+    let last_used = local_state["profile"]["last_used"]
+        .as_str()
+        .unwrap_or("Default");
     let info = &local_state["profile"]["info_cache"];
 
     let mut directories: Vec<String> = fs::read_dir(user_data_dir)
@@ -50,7 +54,10 @@ pub fn find_profiles_in(user_data_dir: &Path) -> Vec<ChromeProfile> {
         .map(|directory| {
             let details = &info[&directory];
             let text = |key: &str| {
-                details[key].as_str().filter(|value| !value.is_empty()).map(str::to_owned)
+                details[key]
+                    .as_str()
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
             };
             ChromeProfile {
                 name: text("name").unwrap_or_else(|| directory.clone()),
@@ -66,11 +73,15 @@ pub fn find_profiles_in(user_data_dir: &Path) -> Vec<ChromeProfile> {
 
 /// `Default` đứng đầu, sau đó theo số thứ tự (để `Profile 10` nằm sau `Profile 2`).
 fn profile_order(directory: &str) -> u32 {
-    directory.strip_prefix("Profile ").map_or(0, |number| number.parse().unwrap_or(u32::MAX))
+    directory
+        .strip_prefix("Profile ")
+        .map_or(0, |number| number.parse().unwrap_or(u32::MAX))
 }
 
 fn user_data_dirs() -> Vec<PathBuf> {
-    let Some(base) = BaseDirs::new() else { return Vec::new() };
+    let Some(base) = BaseDirs::new() else {
+        return Vec::new();
+    };
     let candidates = if cfg!(windows) {
         vec![base.data_local_dir().join("Google/Chrome/User Data")]
     } else if cfg!(target_os = "macos") {
@@ -78,16 +89,23 @@ fn user_data_dirs() -> Vec<PathBuf> {
     } else {
         vec![
             base.config_dir().join("google-chrome"),
-            base.home_dir().join(".var/app/com.google.Chrome/config/google-chrome"),
+            base.home_dir()
+                .join(".var/app/com.google.Chrome/config/google-chrome"),
             base.config_dir().join("chromium"),
             base.home_dir().join("snap/chromium/common/chromium"),
         ]
     };
-    candidates.into_iter().filter(|path| path.is_dir()).collect()
+    candidates
+        .into_iter()
+        .filter(|path| path.is_dir())
+        .collect()
 }
 
 pub fn read_json(path: &Path) -> Value {
-    fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -97,7 +115,13 @@ mod tests {
     #[test]
     fn finds_profiles_with_names_in_order() {
         let root = tempfile::tempdir().unwrap();
-        for directory in ["Default", "Profile 10", "Profile 2", "System Profile", "Profile 3"] {
+        for directory in [
+            "Default",
+            "Profile 10",
+            "Profile 2",
+            "System Profile",
+            "Profile 3",
+        ] {
             fs::create_dir(root.path().join(directory)).unwrap();
         }
         for directory in ["Default", "Profile 10", "Profile 2"] {

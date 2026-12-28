@@ -14,12 +14,25 @@ pub enum CoreEvent {
     Tick,
     MemorySampled(MemorySample),
     BlockRulesReady(Box<BlockRules>),
-    FilterListsUpdated { failed: usize },
-    FaviconFetched { view: ViewId, icon_url: String, page_url: String, icon: Arc<str> },
+    FilterListsUpdated {
+        failed: usize,
+    },
+    FaviconFetched {
+        view: ViewId,
+        icon_url: String,
+        page_url: String,
+        icon: Arc<str>,
+    },
     DownloadRequested(DownloadRequest),
-    NativeDownloadStarted { url: String, path: PathBuf },
+    NativeDownloadStarted {
+        url: String,
+        path: PathBuf,
+    },
     DownloadProgress(DownloadId),
-    DownloadEnded { id: DownloadId, result: Result<Outcome, TransferError> },
+    DownloadEnded {
+        id: DownloadId,
+        result: Result<Outcome, TransferError>,
+    },
     /// Tiện ích đã ghi dữ liệu và đã lặng đi một lúc.
     ExtensionsSettled,
     ImportProgress(Category),

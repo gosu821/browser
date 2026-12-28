@@ -65,7 +65,11 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Bookmark> {
     Ok(Bookmark {
         id: BookmarkId(row.get(0)?),
         parent_id: row.get::<_, Option<i64>>(1)?.map(BookmarkId),
-        kind: if url.is_some() { BookmarkKind::Link } else { BookmarkKind::Folder },
+        kind: if url.is_some() {
+            BookmarkKind::Link
+        } else {
+            BookmarkKind::Folder
+        },
         title: row.get(2)?,
         url,
         favicon: row.get(4)?,
@@ -100,13 +104,16 @@ impl Store {
 
     /// Toàn bộ cây dấu trang, bắt đầu từ ba thư mục gốc.
     pub fn bookmark_tree(&self) -> Result<Vec<BookmarkNode>> {
-        let mut statement = self
-            .connection
-            .prepare_cached(&format!("SELECT {COLUMNS} ORDER BY b.parent_id, b.position"))?;
+        let mut statement = self.connection.prepare_cached(&format!(
+            "SELECT {COLUMNS} ORDER BY b.parent_id, b.position"
+        ))?;
         let mut by_parent: HashMap<Option<BookmarkId>, Vec<Bookmark>> = HashMap::new();
         for bookmark in statement.query_map([], read)? {
             let bookmark = bookmark?;
-            by_parent.entry(bookmark.parent_id).or_default().push(bookmark);
+            by_parent
+                .entry(bookmark.parent_id)
+                .or_default()
+                .push(bookmark);
         }
         Ok(build_nodes(None, &mut by_parent))
     }
@@ -114,7 +121,11 @@ impl Store {
     pub fn find_bookmark(&self, url: &str) -> Result<Option<BookmarkId>> {
         Ok(self
             .connection
-            .query_row("SELECT id FROM bookmarks WHERE url = ?1 LIMIT 1", [url], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM bookmarks WHERE url = ?1 LIMIT 1",
+                [url],
+                |row| row.get(0),
+            )
             .optional()?
             .map(BookmarkId))
     }
@@ -156,13 +167,23 @@ impl Store {
              WHERE id = ?1",
             params![id.0, title, url],
         )?;
-        if changed == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+        if changed == 0 {
+            Err(StoreError::NotFound)
+        } else {
+            Ok(())
+        }
     }
 
     pub fn remove_bookmark(&self, id: BookmarkId) -> Result<()> {
         reject_root(id)?;
-        let removed = self.connection.execute("DELETE FROM bookmarks WHERE id = ?1", [id.0])?;
-        if removed == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+        let removed = self
+            .connection
+            .execute("DELETE FROM bookmarks WHERE id = ?1", [id.0])?;
+        if removed == 0 {
+            Err(StoreError::NotFound)
+        } else {
+            Ok(())
+        }
     }
 
     /// Chuyển dấu trang tới vị trí `index` trong thư mục `parent`.
@@ -188,9 +209,9 @@ impl Store {
                 .filter(|sibling| *sibling != id.0)
                 .collect();
             siblings.insert(index.min(siblings.len()), id.0);
-            let mut update = store
-                .connection
-                .prepare_cached("UPDATE bookmarks SET parent_id = ?2, position = ?3 WHERE id = ?1")?;
+            let mut update = store.connection.prepare_cached(
+                "UPDATE bookmarks SET parent_id = ?2, position = ?3 WHERE id = ?1",
+            )?;
             for (position, sibling) in siblings.iter().enumerate() {
                 update.execute(params![sibling, parent.0, position as i64])?;
             }
@@ -267,26 +288,43 @@ mod tests {
     use super::*;
 
     fn titles(store: &Store, parent: BookmarkId) -> Vec<String> {
-        store.bookmarks_in(parent).unwrap().into_iter().map(|b| b.title).collect()
+        store
+            .bookmarks_in(parent)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.title)
+            .collect()
     }
 
     #[test]
     fn favicons_fall_back_to_the_site() {
         let store = Store::open_in_memory().unwrap();
-        store.save_site_favicon("https://a.vn/bai/1", "data:a").unwrap();
-        assert_eq!(store.favicon("https://a.vn/bai/2").unwrap().as_deref(), Some("data:a"));
+        store
+            .save_site_favicon("https://a.vn/bai/1", "data:a")
+            .unwrap();
+        assert_eq!(
+            store.favicon("https://a.vn/bai/2").unwrap().as_deref(),
+            Some("data:a")
+        );
         assert_eq!(store.favicon("https://b.a.vn/").unwrap(), None);
         store.save_favicon("https://a.vn/bai/2", "data:b").unwrap();
-        assert_eq!(store.favicon("https://a.vn/bai/2").unwrap().as_deref(), Some("data:b"));
+        assert_eq!(
+            store.favicon("https://a.vn/bai/2").unwrap().as_deref(),
+            Some("data:b")
+        );
     }
 
     #[test]
     fn tree_keeps_order_and_nesting() {
         let store = Store::open_in_memory().unwrap();
         let bar = RootFolder::Bar.id();
-        store.add_bookmark(bar, "A", Some("https://a.vn/"), 1).unwrap();
+        store
+            .add_bookmark(bar, "A", Some("https://a.vn/"), 1)
+            .unwrap();
         let folder = store.add_bookmark(bar, "Thư mục", None, 2).unwrap();
-        store.add_bookmark(folder, "B", Some("https://b.vn/"), 3).unwrap();
+        store
+            .add_bookmark(folder, "B", Some("https://b.vn/"), 3)
+            .unwrap();
 
         let tree = store.bookmark_tree().unwrap();
         assert_eq!(tree.len(), 3);
@@ -298,8 +336,12 @@ mod tests {
     fn move_reorders_and_rejects_cycles() {
         let store = Store::open_in_memory().unwrap();
         let bar = RootFolder::Bar.id();
-        let a = store.add_bookmark(bar, "A", Some("https://a.vn/"), 1).unwrap();
-        store.add_bookmark(bar, "B", Some("https://b.vn/"), 1).unwrap();
+        let a = store
+            .add_bookmark(bar, "A", Some("https://a.vn/"), 1)
+            .unwrap();
+        store
+            .add_bookmark(bar, "B", Some("https://b.vn/"), 1)
+            .unwrap();
         let outer = store.add_bookmark(bar, "Ngoài", None, 1).unwrap();
         let inner = store.add_bookmark(outer, "Trong", None, 1).unwrap();
 
@@ -307,17 +349,30 @@ mod tests {
         assert_eq!(titles(&store, bar), ["B", "A", "Ngoài"]);
         store.move_bookmark(a, inner, 99).unwrap();
         assert_eq!(titles(&store, inner), ["A"]);
-        assert!(matches!(store.move_bookmark(outer, inner, 0), Err(StoreError::FolderCycle)));
-        assert!(matches!(store.move_bookmark(outer, outer, 0), Err(StoreError::FolderCycle)));
+        assert!(matches!(
+            store.move_bookmark(outer, inner, 0),
+            Err(StoreError::FolderCycle)
+        ));
+        assert!(matches!(
+            store.move_bookmark(outer, outer, 0),
+            Err(StoreError::FolderCycle)
+        ));
     }
 
     #[test]
     fn removing_a_folder_removes_its_content_but_roots_stay() {
         let store = Store::open_in_memory().unwrap();
-        let folder = store.add_bookmark(RootFolder::Bar.id(), "F", None, 1).unwrap();
-        store.add_bookmark(folder, "B", Some("https://b.vn/"), 1).unwrap();
+        let folder = store
+            .add_bookmark(RootFolder::Bar.id(), "F", None, 1)
+            .unwrap();
+        store
+            .add_bookmark(folder, "B", Some("https://b.vn/"), 1)
+            .unwrap();
         store.remove_bookmark(folder).unwrap();
         assert_eq!(store.find_bookmark("https://b.vn/").unwrap(), None);
-        assert!(matches!(store.remove_bookmark(RootFolder::Bar.id()), Err(StoreError::RootFolder)));
+        assert!(matches!(
+            store.remove_bookmark(RootFolder::Bar.id()),
+            Err(StoreError::RootFolder)
+        ));
     }
 }

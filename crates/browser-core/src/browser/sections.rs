@@ -63,7 +63,9 @@ impl Browser {
     }
 
     fn page_section(&self) -> Value {
-        let Some(tab) = self.tabs.active() else { return Value::Null };
+        let Some(tab) = self.tabs.active() else {
+            return Value::Null;
+        };
         let internal = match &tab.location {
             Location::Internal(page) => Some(*page),
             Location::Web(_) => None,
@@ -146,8 +148,7 @@ impl Browser {
                 json!({ "sites": sites, "offerImport": offer_import })
             }
             Query::History { query, before_ms } => {
-                let entries =
-                    store.history(&query, before_ms.unwrap_or(i64::MAX), HISTORY_PAGE)?;
+                let entries = store.history(&query, before_ms.unwrap_or(i64::MAX), HISTORY_PAGE)?;
                 let has_more = entries.len() == HISTORY_PAGE;
                 let entries = entries
                     .into_iter()
@@ -177,7 +178,12 @@ impl Browser {
                 "osProtected": self.profile.vault.is_os_protected(),
             }),
             Query::RevealLogin { id } => {
-                json!(store.reveal_login(&self.profile.vault, id)?.password.as_str())
+                json!(
+                    store
+                        .reveal_login(&self.profile.vault, id)?
+                        .password
+                        .as_str()
+                )
             }
             Query::Addresses => json!({
                 "profiles": store.address_profiles()?,
@@ -207,13 +213,23 @@ impl Browser {
     pub fn fill_options(&self) -> Result<(Vec<LoginSummary>, Vec<AddressProfile>)> {
         let store = &self.profile.store;
         let url = self.tabs.active().and_then(|tab| tab.location.web_url());
-        let logins = url.map(|url| store.logins_for(url)).transpose()?.unwrap_or_default();
+        let logins = url
+            .map(|url| store.logins_for(url))
+            .transpose()?
+            .unwrap_or_default();
         Ok((logins, store.address_profiles()?))
     }
 
     pub fn window_title(&self) -> String {
-        let title = self.tabs.active().map_or(InternalPage::NewTab.title(), |tab| &tab.title);
-        let suffix = if self.profile.incognito { " (Ẩn danh)" } else { "" };
+        let title = self
+            .tabs
+            .active()
+            .map_or(InternalPage::NewTab.title(), |tab| &tab.title);
+        let suffix = if self.profile.incognito {
+            " (Ẩn danh)"
+        } else {
+            ""
+        };
         format!("{title} - {}{suffix}", crate::PRODUCT_NAME)
     }
 }

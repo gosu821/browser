@@ -27,15 +27,20 @@ pub fn import_password_csv(
     let headers = reader.headers()?.clone();
     let column = |names: &[&str]| {
         headers.iter().position(|header| {
-            names.contains(&header.trim_start_matches('\u{feff}').trim().to_lowercase().as_str())
+            names.contains(
+                &header
+                    .trim_start_matches('\u{feff}')
+                    .trim()
+                    .to_lowercase()
+                    .as_str(),
+            )
         })
     };
-    let url =
-        column(&["url", "login_uri", "website"]).ok_or(MigrateError::MissingColumn("url"))?;
+    let url = column(&["url", "login_uri", "website"]).ok_or(MigrateError::MissingColumn("url"))?;
     let username = column(&["username", "login_username", "user"])
         .ok_or(MigrateError::MissingColumn("username"))?;
-    let password = column(&["password", "login_password"])
-        .ok_or(MigrateError::MissingColumn("password"))?;
+    let password =
+        column(&["password", "login_password"]).ok_or(MigrateError::MissingColumn("password"))?;
 
     store.transaction(|store| {
         let mut result = CsvImport::default();
@@ -66,7 +71,11 @@ pub fn import_password_csv(
 /// (`cookies.txt`).
 pub fn parse_cookies(text: &str, now_ms: i64) -> Result<Vec<ImportedCookie>> {
     let text = text.trim_start_matches('\u{feff}').trim_start();
-    let cookies = if text.starts_with(['[', '{']) { parse_json(text)? } else { parse_netscape(text)? };
+    let cookies = if text.starts_with(['[', '{']) {
+        parse_json(text)?
+    } else {
+        parse_netscape(text)?
+    };
     let now = now_ms / 1000;
     Ok(cookies
         .into_iter()
@@ -114,10 +123,17 @@ fn parse_json(text: &str) -> Result<Vec<ImportedCookie>> {
             domain: cookie.domain,
             path: cookie.path,
             // Puppeteer dùng -1 cho cookie phiên.
-            expires_at: cookie.expiration_date.filter(|date| *date > 0.0).map(|date| date as i64),
+            expires_at: cookie
+                .expiration_date
+                .filter(|date| *date > 0.0)
+                .map(|date| date as i64),
             secure: cookie.secure,
             http_only: cookie.http_only,
-            same_site: match cookie.same_site.map(|value| value.to_lowercase()).as_deref() {
+            same_site: match cookie
+                .same_site
+                .map(|value| value.to_lowercase())
+                .as_deref()
+            {
                 Some("no_restriction" | "none") => Some(CookieSameSite::None),
                 Some("lax") => Some(CookieSameSite::Lax),
                 Some("strict") => Some(CookieSameSite::Strict),
@@ -148,7 +164,11 @@ fn parse_netscape(text: &str) -> Result<Vec<ImportedCookie>> {
         cookies.push(ImportedCookie {
             name: name.into(),
             value: value.into(),
-            domain: if is_true(subdomains) { format!(".{domain}") } else { domain.into() },
+            domain: if is_true(subdomains) {
+                format!(".{domain}")
+            } else {
+                domain.into()
+            },
             path: path.into(),
             expires_at: expires
                 .parse()
@@ -175,13 +195,24 @@ mod tests {
                       b,https://b.vn/,binh,,\n\
                       c,khong-phai-url,c,x,\n";
         let result = import_password_csv(chrome.as_bytes(), &store, &vault, 1).unwrap();
-        assert_eq!(result, CsvImport { imported: 1, skipped: 2 });
+        assert_eq!(
+            result,
+            CsvImport {
+                imported: 1,
+                skipped: 2
+            }
+        );
         let id = store.logins_for("https://a.vn/").unwrap()[0].id;
-        assert_eq!(store.reveal_login(&vault, id).unwrap().password.as_str(), "p,1\"");
+        assert_eq!(
+            store.reveal_login(&vault, id).unwrap().password.as_str(),
+            "p,1\""
+        );
 
         let firefox = "\"url\",\"username\",\"password\"\n\"https://c.vn\",\"c\",\"x\"\n";
         assert_eq!(
-            import_password_csv(firefox.as_bytes(), &store, &vault, 1).unwrap().imported,
+            import_password_csv(firefox.as_bytes(), &store, &vault, 1)
+                .unwrap()
+                .imported,
             1
         );
         assert!(matches!(
@@ -204,7 +235,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(netscape.len(), 2);
-        assert_eq!((netscape[0].domain.as_str(), netscape[0].secure), (".a.vn", true));
+        assert_eq!(
+            (netscape[0].domain.as_str(), netscape[0].secure),
+            (".a.vn", true)
+        );
         assert!(netscape[1].http_only && netscape[1].expires_at.is_none());
 
         let json = parse(
@@ -215,6 +249,9 @@ mod tests {
         assert_eq!(json[0].same_site, Some(CookieSameSite::None));
         assert_eq!(json[0].expires_at, Some(99999));
 
-        assert!(matches!(parse("linh tinh"), Err(MigrateError::UnknownCookieFormat)));
+        assert!(matches!(
+            parse("linh tinh"),
+            Err(MigrateError::UnknownCookieFormat)
+        ));
     }
 }

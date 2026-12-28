@@ -24,21 +24,43 @@ pub struct LayoutInput {
 }
 
 pub fn compute(input: &LayoutInput) -> Layout {
-    let &LayoutInput { width, height, area, bookmarks_bar, infobar, overlay } = input;
-    let window = Bounds { x: 0.0, y: 0.0, width, height };
+    let &LayoutInput {
+        width,
+        height,
+        area,
+        bookmarks_bar,
+        infobar,
+        overlay,
+    } = input;
+    let window = Bounds {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    };
     if area == ContentArea::Fullscreen {
-        return Layout { interface: None, page: window };
+        return Layout {
+            interface: None,
+            page: window,
+        };
     }
     let top = TOOLBAR
         + if bookmarks_bar { BOOKMARKS_BAR } else { 0.0 }
         + if infobar { INFOBAR } else { 0.0 };
     let interface = match area {
         ContentArea::Interface => window,
-        _ => Bounds { height: top.max(overlay).min(height), ..window },
+        _ => Bounds {
+            height: top.max(overlay).min(height),
+            ..window
+        },
     };
     Layout {
         interface: Some(interface),
-        page: Bounds { y: top, height: (height - top).max(0.0), ..window },
+        page: Bounds {
+            y: top,
+            height: (height - top).max(0.0),
+            ..window
+        },
     }
 }
 
@@ -64,21 +86,30 @@ mod tests {
 
     #[test]
     fn suggestions_cover_the_page_without_moving_it() {
-        let layout = compute(&LayoutInput { overlay: 400.0, ..WINDOW });
+        let layout = compute(&LayoutInput {
+            overlay: 400.0,
+            ..WINDOW
+        });
         assert_eq!(layout.interface.unwrap().height, 400.0);
         assert_eq!(layout.page, compute(&WINDOW).page);
     }
 
     #[test]
     fn fullscreen_hides_the_interface() {
-        let layout = compute(&LayoutInput { area: ContentArea::Fullscreen, ..WINDOW });
+        let layout = compute(&LayoutInput {
+            area: ContentArea::Fullscreen,
+            ..WINDOW
+        });
         assert_eq!(layout.interface, None);
         assert_eq!(layout.page.height, 700.0);
     }
 
     #[test]
     fn tiny_windows_never_get_negative_sizes() {
-        let layout = compute(&LayoutInput { height: 50.0, ..WINDOW });
+        let layout = compute(&LayoutInput {
+            height: 50.0,
+            ..WINDOW
+        });
         assert_eq!(layout.page.height, 0.0);
         assert_eq!(layout.interface.unwrap().height, 50.0);
     }

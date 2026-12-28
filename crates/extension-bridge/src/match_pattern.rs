@@ -22,7 +22,11 @@ pub fn to_regex(pattern: &str) -> Option<String> {
             None => format!("{}(:\\d+)?", escape(host)?),
         },
     };
-    let path = path.split('*').map(escape_any).collect::<Vec<_>>().join(".*");
+    let path = path
+        .split('*')
+        .map(escape_any)
+        .collect::<Vec<_>>()
+        .join(".*");
     Some(format!("^{scheme}://{host}{path}$"))
 }
 
@@ -51,13 +55,22 @@ mod tests {
             to_regex("*://*.a.vn/x/*").as_deref(),
             Some(r"^https?://([^/]+\.)?a\.vn(:\d+)?\/x\/.*$")
         );
-        assert_eq!(to_regex("https://a.vn/").as_deref(), Some(r"^https://a\.vn(:\d+)?\/$"));
+        assert_eq!(
+            to_regex("https://a.vn/").as_deref(),
+            Some(r"^https://a\.vn(:\d+)?\/$")
+        );
         assert_eq!(to_regex("file:///*").as_deref(), Some(r"^file://\/.*$"));
     }
 
     #[test]
     fn rejects_malformed_patterns() {
-        for bad in ["a.vn", "https://a.vn", "chrome://x/*", "https://a.*.vn/*", "https:///x"] {
+        for bad in [
+            "a.vn",
+            "https://a.vn",
+            "chrome://x/*",
+            "https://a.*.vn/*",
+            "https:///x",
+        ] {
             assert_eq!(to_regex(bad), None, "{bad}");
         }
     }

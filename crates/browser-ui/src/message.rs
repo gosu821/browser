@@ -3,7 +3,11 @@ use serde::Deserialize;
 
 /// Thông điệp từ giao diện HTML.
 #[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum UiMessage {
     /// Giao diện đã nạp xong và sẵn sàng nhận trạng thái.
     Ready,
@@ -28,16 +32,28 @@ pub enum UiMessage {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum MenuRequest {
     Main,
-    Tab { tab: TabId },
+    Tab {
+        tab: TabId,
+    },
     /// Tài khoản và địa chỉ điền được vào trang.
     Fill,
-    Bookmark { id: BookmarkId },
-    BookmarkFolder { id: BookmarkId },
+    Bookmark {
+        id: BookmarkId,
+    },
+    BookmarkFolder {
+        id: BookmarkId,
+    },
     /// Các dấu trang không còn chỗ trên thanh, từ vị trí `start`.
-    BookmarkOverflow { start: usize },
+    BookmarkOverflow {
+        start: usize,
+    },
 }
 
 #[cfg(test)]
@@ -49,19 +65,34 @@ mod tests {
         let parse = |text| serde_json::from_str::<UiMessage>(text);
         assert!(matches!(
             parse(r#"{"type":"command","command":{"type":"closeTab","tab":3}}"#),
-            Ok(UiMessage::Command { command: Command::CloseTab { tab: Some(TabId(3)) } })
+            Ok(UiMessage::Command {
+                command: Command::CloseTab {
+                    tab: Some(TabId(3))
+                }
+            })
         ));
         assert!(matches!(
             parse(r#"{"type":"command","command":{"type":"reload"}}"#),
-            Ok(UiMessage::Command { command: Command::Reload { tab: None, bypass_cache: false } })
+            Ok(UiMessage::Command {
+                command: Command::Reload {
+                    tab: None,
+                    bypass_cache: false
+                }
+            })
         ));
         assert!(matches!(
             parse(r#"{"type":"request","id":1,"query":{"type":"history","query":"a"}}"#),
-            Ok(UiMessage::Request { id: 1, query: Query::History { .. } })
+            Ok(UiMessage::Request {
+                id: 1,
+                query: Query::History { .. }
+            })
         ));
         assert!(matches!(
             parse(r#"{"type":"menu","x":1,"y":2,"menu":{"type":"bookmarkOverflow","start":4}}"#),
-            Ok(UiMessage::Menu { menu: MenuRequest::BookmarkOverflow { start: 4 }, .. })
+            Ok(UiMessage::Menu {
+                menu: MenuRequest::BookmarkOverflow { start: 4 },
+                ..
+            })
         ));
         assert!(parse(r#"{"type":"command","command":{"type":"formatDisk"}}"#).is_err());
     }

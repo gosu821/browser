@@ -64,8 +64,10 @@ pub fn restore_scroll_script(page: &PageState) -> Option<String> {
 mod tests {
     use super::*;
 
-    const POLICY: SuspensionPolicy =
-        SuspensionPolicy { enabled: true, idle_limit: Duration::from_secs(300) };
+    const POLICY: SuspensionPolicy = SuspensionPolicy {
+        enabled: true,
+        idle_limit: Duration::from_secs(300),
+    };
     const IDLE: TabActivity = TabActivity {
         idle: Duration::from_secs(301),
         is_active: false,
@@ -76,27 +78,64 @@ mod tests {
     #[test]
     fn only_idle_background_tabs_are_candidates() {
         assert!(POLICY.is_candidate(&IDLE));
-        assert!(!POLICY.is_candidate(&TabActivity { idle: Duration::from_secs(299), ..IDLE }));
-        assert!(!POLICY.is_candidate(&TabActivity { is_active: true, ..IDLE }));
-        assert!(!POLICY.is_candidate(&TabActivity { is_pinned: true, ..IDLE }));
-        assert!(!POLICY.is_candidate(&TabActivity { is_loading: true, ..IDLE }));
-        assert!(!SuspensionPolicy { enabled: false, ..POLICY }.is_candidate(&IDLE));
+        assert!(!POLICY.is_candidate(&TabActivity {
+            idle: Duration::from_secs(299),
+            ..IDLE
+        }));
+        assert!(!POLICY.is_candidate(&TabActivity {
+            is_active: true,
+            ..IDLE
+        }));
+        assert!(!POLICY.is_candidate(&TabActivity {
+            is_pinned: true,
+            ..IDLE
+        }));
+        assert!(!POLICY.is_candidate(&TabActivity {
+            is_loading: true,
+            ..IDLE
+        }));
+        assert!(
+            !SuspensionPolicy {
+                enabled: false,
+                ..POLICY
+            }
+            .is_candidate(&IDLE)
+        );
     }
 
     #[test]
     fn pages_with_something_to_lose_stay_awake() {
-        assert!(SuspensionPolicy::is_safe(&PageState { scroll_y: 9.0, ..PageState::default() }));
-        let typing = PageState { has_unsaved_input: true, ..PageState::default() };
-        let playing = PageState { is_playing_media: true, ..PageState::default() };
+        assert!(SuspensionPolicy::is_safe(&PageState {
+            scroll_y: 9.0,
+            ..PageState::default()
+        }));
+        let typing = PageState {
+            has_unsaved_input: true,
+            ..PageState::default()
+        };
+        let playing = PageState {
+            is_playing_media: true,
+            ..PageState::default()
+        };
         assert!(!SuspensionPolicy::is_safe(&typing) && !SuspensionPolicy::is_safe(&playing));
     }
 
     #[test]
     fn scroll_is_restored_only_when_it_moved() {
         assert!(restore_scroll_script(&PageState::default()).is_none());
-        let broken = PageState { scroll_y: f64::NAN, ..PageState::default() };
+        let broken = PageState {
+            scroll_y: f64::NAN,
+            ..PageState::default()
+        };
         assert!(restore_scroll_script(&broken).is_none());
-        let scrolled = PageState { scroll_y: 1200.5, ..PageState::default() };
-        assert!(restore_scroll_script(&scrolled).unwrap().contains("top: 1200.5"));
+        let scrolled = PageState {
+            scroll_y: 1200.5,
+            ..PageState::default()
+        };
+        assert!(
+            restore_scroll_script(&scrolled)
+                .unwrap()
+                .contains("top: 1200.5")
+        );
     }
 }

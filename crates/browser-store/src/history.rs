@@ -97,27 +97,36 @@ impl Store {
                AND (?2 = '%%' OR u.url LIKE ?2 ESCAPE '\\' OR u.title LIKE ?2 ESCAPE '\\')
              ORDER BY v.visit_ms DESC LIMIT ?3",
         )?;
-        let rows =
-            statement.query_map(params![before_ms, like_pattern(query), limit as i64], |row| {
+        let rows = statement.query_map(
+            params![before_ms, like_pattern(query), limit as i64],
+            |row| {
                 Ok(HistoryEntry {
                     visit_id: row.get(0)?,
                     url: row.get(1)?,
                     title: row.get(2)?,
                     visit_ms: row.get(3)?,
                 })
-            })?;
+            },
+        )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Các URL khớp với những gì đang gõ trong omnibox, xếp theo mức độ hay dùng.
-    pub fn search_history(&self, query: &str, now_ms: i64, limit: usize) -> Result<Vec<HistoryUrl>> {
+    pub fn search_history(
+        &self,
+        query: &str,
+        now_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<HistoryUrl>> {
         let mut statement = self.connection.prepare_cached(&format!(
             "SELECT url, title, visit_count, typed_count, last_visit_ms FROM history_urls
              WHERE url LIKE ?2 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\'
              ORDER BY {RANK} DESC LIMIT ?3"
         ))?;
-        let rows = statement
-            .query_map(params![now_ms, like_pattern(query), limit as i64], read_history_url)?;
+        let rows = statement.query_map(
+            params![now_ms, like_pattern(query), limit as i64],
+            read_history_url,
+        )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -190,9 +199,13 @@ mod tests {
     fn visits_accumulate_and_search_ranks_typed_urls_first() {
         let store = Store::open_in_memory().unwrap();
         for day in 0..4 {
-            store.record_visit("https://tin.vn/", "Tin tức", day * DAY, false).unwrap();
+            store
+                .record_visit("https://tin.vn/", "Tin tức", day * DAY, false)
+                .unwrap();
         }
-        store.record_visit("https://tin-hay.vn/", "Tin hay", 3 * DAY, true).unwrap();
+        store
+            .record_visit("https://tin-hay.vn/", "Tin hay", 3 * DAY, true)
+            .unwrap();
 
         let found = store.search_history("tin", 3 * DAY, 10).unwrap();
         assert_eq!(found[0].url, "https://tin-hay.vn/");
@@ -205,7 +218,9 @@ mod tests {
     fn wildcards_in_queries_are_literal() {
         let store = Store::open_in_memory().unwrap();
         store.record_visit("https://a.vn/x", "x", 1, false).unwrap();
-        store.record_visit("https://a.vn/100%", "y", 2, false).unwrap();
+        store
+            .record_visit("https://a.vn/100%", "y", 2, false)
+            .unwrap();
         assert_eq!(store.search_history("100%", 2, 10).unwrap().len(), 1);
         assert_eq!(store.search_history("_", 2, 10).unwrap().len(), 0);
     }

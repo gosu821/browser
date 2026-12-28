@@ -48,31 +48,35 @@ impl Browser {
             "local": store.extension_storage(&extension.id, "local")?,
             "sync": store.extension_storage(&extension.id, "sync")?,
         });
-        Ok(content_scripts(&extension.id, directory, &manifest, &storage)?
-            .into_iter()
-            .map(|script| UserScript {
-                world: script.extension_id,
-                source: script.source,
-                run_at: if script.at_document_start {
-                    RunAt::DocumentStart
-                } else {
-                    RunAt::DocumentEnd
-                },
-                all_frames: script.all_frames,
-            })
-            .collect())
+        Ok(
+            content_scripts(&extension.id, directory, &manifest, &storage)?
+                .into_iter()
+                .map(|script| UserScript {
+                    world: script.extension_id,
+                    source: script.source,
+                    run_at: if script.at_document_start {
+                        RunAt::DocumentStart
+                    } else {
+                        RunAt::DocumentEnd
+                    },
+                    all_frames: script.all_frames,
+                })
+                .collect(),
+        )
     }
 
     pub(super) fn extension_message(&mut self, id: &str, body: &str) -> Result {
-        let Some(command) = parse_storage_message(body) else { return Ok(()) };
+        let Some(command) = parse_storage_message(body) else {
+            return Ok(());
+        };
         let area = command.area().to_owned();
         self.profile.store.transaction(|store| match &command {
             StorageCommand::Set { items, .. } => items
                 .iter()
                 .try_for_each(|(key, value)| store.set_extension_value(id, &area, key, value)),
-            StorageCommand::Remove { keys, .. } => {
-                keys.iter().try_for_each(|key| store.remove_extension_value(id, &area, key))
-            }
+            StorageCommand::Remove { keys, .. } => keys
+                .iter()
+                .try_for_each(|key| store.remove_extension_value(id, &area, key)),
             StorageCommand::Clear { .. } => store.clear_extension_storage(id, &area),
         })?;
         // Tiện ích thường ghi dồn dập; dựng lại script một lần sau khi chúng ghi xong.
@@ -87,7 +91,9 @@ impl Browser {
     }
 
     pub(super) fn install_extension(&mut self, data: &str) -> Result {
-        let bytes = BASE64_STANDARD.decode(data).map_err(|_| CoreError::InvalidUpload)?;
+        let bytes = BASE64_STANDARD
+            .decode(data)
+            .map_err(|_| CoreError::InvalidUpload)?;
         let (id, path) = install_crx(&bytes, &self.profile.paths.extensions())?;
         let manifest = Manifest::load(&path)?;
         let compatibility = analyze(&manifest, self.engine.runs_extensions_natively());
@@ -131,13 +137,19 @@ impl Browser {
         if self.engine.runs_extensions_natively() {
             // WebView2 nạp mọi thư mục trong `extensions`, nên tắt nghĩa là chuyển đi nơi khác.
             let paths = &self.profile.paths;
-            let home = if enabled { paths.extensions() } else { paths.disabled_extensions() };
+            let home = if enabled {
+                paths.extensions()
+            } else {
+                paths.disabled_extensions()
+            };
             let target = home.join(id);
             if Path::new(&extension.path) != target {
                 fs::create_dir_all(&home).map_err(CoreError::io(&home))?;
                 fs::rename(&extension.path, &target).map_err(CoreError::io(&target))?;
                 let path = target.to_string_lossy().into_owned();
-                self.profile.store.save_extension(&ExtensionRecord { path, ..extension })?;
+                self.profile
+                    .store
+                    .save_extension(&ExtensionRecord { path, ..extension })?;
             }
         }
         self.profile.store.set_extension_enabled(id, enabled)?;
@@ -148,7 +160,9 @@ impl Browser {
 
     fn find_extension(&self, id: &str) -> Result<ExtensionRecord> {
         let mut extensions = self.profile.store.extensions()?.into_iter();
-        Ok(extensions.find(|extension| extension.id == id).ok_or(StoreError::NotFound)?)
+        Ok(extensions
+            .find(|extension| extension.id == id)
+            .ok_or(StoreError::NotFound)?)
     }
 
     pub(super) fn remove_extension(&mut self, id: &str) -> Result {

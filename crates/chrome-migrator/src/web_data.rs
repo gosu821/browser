@@ -45,7 +45,10 @@ pub fn import_autofill(file: &Path, store: &Store) -> Result<usize> {
     }
     let profiles = read_address_profiles(&web_data)?;
     for (guid, fields) in &profiles {
-        store.save_address_profile(&AddressProfile { guid: guid.clone(), fields: fields.clone() })?;
+        store.save_address_profile(&AddressProfile {
+            guid: guid.clone(),
+            fields: fields.clone(),
+        })?;
     }
     Ok(imported + profiles.len())
 }
@@ -56,11 +59,18 @@ fn read_address_profiles(web_data: &Connection) -> Result<Profiles> {
     let mut profiles = Profiles::new();
     let mut add = |guid: String, token: &str, value: Option<String>| {
         if let Some(value) = value.filter(|value| !value.is_empty()) {
-            profiles.entry(guid).or_default().insert(token.to_owned(), value);
+            profiles
+                .entry(guid)
+                .or_default()
+                .insert(token.to_owned(), value);
         }
     };
 
-    for table in ["address_type_tokens", "local_addresses_type_tokens", "contact_info_type_tokens"] {
+    for table in [
+        "address_type_tokens",
+        "local_addresses_type_tokens",
+        "contact_info_type_tokens",
+    ] {
         if !database::has_table(web_data, table)? {
             continue;
         }
@@ -68,7 +78,10 @@ fn read_address_profiles(web_data: &Connection) -> Result<Profiles> {
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let kind: i64 = row.get(1)?;
-            let token = FIELD_TYPES.iter().chain([&COMPANY]).find(|(code, _)| *code == kind);
+            let token = FIELD_TYPES
+                .iter()
+                .chain([&COMPANY])
+                .find(|(code, _)| *code == kind);
             if let Some((_, token)) = token {
                 add(row.get(0)?, token, row.get(2)?);
             }
@@ -134,7 +147,9 @@ fn search_engine(name: String, keyword: String, template: &str) -> SearchEngine 
     let mut url_template = String::with_capacity(template.len());
     let mut rest = template.as_str();
     while let Some(start) = rest.find('{') {
-        let Some(length) = rest[start..].find('}') else { break };
+        let Some(length) = rest[start..].find('}') else {
+            break;
+        };
         let variable = &rest[start..=start + length];
         url_template.push_str(&rest[..start]);
         if variable == "{searchTerms}" {
@@ -143,7 +158,11 @@ fn search_engine(name: String, keyword: String, template: &str) -> SearchEngine 
         rest = &rest[start + length + 1..];
     }
     url_template.push_str(rest);
-    SearchEngine { name, keyword, url_template }
+    SearchEngine {
+        name,
+        keyword,
+        url_template,
+    }
 }
 
 #[cfg(test)]

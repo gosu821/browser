@@ -78,7 +78,9 @@ impl Browser {
         {
             return Ok(());
         }
-        let Some(origin) = login_origin(page_url) else { return Ok(()) };
+        let Some(origin) = login_origin(page_url) else {
+            return Ok(());
+        };
         let known = store.find_login(&origin, &username)?;
         if let Some(id) = known {
             store.touch_login(id, now_ms())?;
@@ -98,7 +100,9 @@ impl Browser {
     }
 
     pub(super) fn save_offered_login(&mut self) -> Result {
-        let Some(offer) = self.login_offer.take() else { return Ok(()) };
+        let Some(offer) = self.login_offer.take() else {
+            return Ok(());
+        };
         self.profile.store.save_login(
             &self.profile.vault,
             &NewLogin {
@@ -121,15 +125,20 @@ impl Browser {
 
     /// Điền tài khoản vào trang đang mở, chỉ khi trang đó đúng là nơi tài khoản được lưu.
     pub(super) fn fill_login(&mut self, id: i64) -> Result {
-        let Some(view) = self.active_view() else { return Ok(()) };
+        let Some(view) = self.active_view() else {
+            return Ok(());
+        };
         let page = self.engine.navigation_state(view)?.url.unwrap_or_default();
         let login = self.profile.store.reveal_login(&self.profile.vault, id)?;
         if login_origin(&page).as_deref() != Some(login.origin.as_str()) {
             return Err(CoreError::WrongOrigin(login.origin));
         }
         // Script tự kiểm tra lại nguồn gốc: trang có thể đổi ngay sau khi ta vừa hỏi.
-        let script =
-            Zeroizing::new(fill_login_script(&login.origin, &login.username, &login.password));
+        let script = Zeroizing::new(fill_login_script(
+            &login.origin,
+            &login.username,
+            &login.password,
+        ));
         self.engine.run_script(view, &script)?;
         self.engine.focus(view)?;
         self.profile.store.touch_login(id, now_ms())?;
@@ -137,7 +146,9 @@ impl Browser {
     }
 
     pub(super) fn fill_address(&mut self, guid: &str) -> Result {
-        let Some(view) = self.active_view() else { return Ok(()) };
+        let Some(view) = self.active_view() else {
+            return Ok(());
+        };
         let profile = self
             .profile
             .store
@@ -145,7 +156,8 @@ impl Browser {
             .into_iter()
             .find(|profile| profile.guid == guid)
             .ok_or(StoreError::NotFound)?;
-        self.engine.run_script(view, &fill_address_script(&json!(profile.fields)))?;
+        self.engine
+            .run_script(view, &fill_address_script(&json!(profile.fields)))?;
         self.engine.focus(view)?;
         Ok(())
     }

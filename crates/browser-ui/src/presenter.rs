@@ -42,9 +42,15 @@ mod tests {
     fn only_changes_are_sent() {
         let mut presenter = Presenter::default();
         let first = presenter.update(vec![("a", json!(1)), ("b", json!({"c": "</script>"}))]);
-        assert_eq!(first.unwrap(), r#"oxide.apply({"a":1,"b":{"c":"</script>"}})"#);
+        assert_eq!(
+            first.unwrap(),
+            r#"oxide.apply({"a":1,"b":{"c":"</script>"}})"#
+        );
         assert_eq!(presenter.update(vec![("a", json!(1))]), None);
-        assert_eq!(presenter.update(vec![("a", json!(2))]).unwrap(), r#"oxide.apply({"a":2})"#);
+        assert_eq!(
+            presenter.update(vec![("a", json!(2))]).unwrap(),
+            r#"oxide.apply({"a":2})"#
+        );
         presenter.reset();
         assert!(presenter.update(vec![("a", json!(2))]).is_some());
     }

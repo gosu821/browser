@@ -25,7 +25,11 @@ const PAGES: [(InternalPage, &str, &str); 9] = [
     (InternalPage::History, "history", "Lịch sử"),
     (InternalPage::Downloads, "downloads", "Tệp tải xuống"),
     (InternalPage::Bookmarks, "bookmarks", "Dấu trang"),
-    (InternalPage::Passwords, "passwords", "Mật khẩu và tự động điền"),
+    (
+        InternalPage::Passwords,
+        "passwords",
+        "Mật khẩu và tự động điền",
+    ),
     (InternalPage::Settings, "settings", "Cài đặt"),
     (InternalPage::Extensions, "extensions", "Tiện ích"),
     (InternalPage::Memory, "memory", "Bộ nhớ"),
@@ -57,7 +61,11 @@ impl FromStr for InternalPage {
     fn from_str(url: &str) -> Result<Self, ()> {
         let name = url.trim().to_ascii_lowercase();
         let name = name.strip_prefix(SCHEME).ok_or(())?.trim_end_matches('/');
-        PAGES.iter().find(|(_, known, _)| *known == name).map(|(page, ..)| *page).ok_or(())
+        PAGES
+            .iter()
+            .find(|(_, known, _)| *known == name)
+            .map(|(page, ..)| *page)
+            .ok_or(())
     }
 }
 
@@ -70,7 +78,8 @@ pub enum Location {
 
 impl Location {
     pub fn parse(url: &str) -> Self {
-        url.parse().map_or_else(|()| Self::Web(url.to_owned()), Self::Internal)
+        url.parse()
+            .map_or_else(|()| Self::Web(url.to_owned()), Self::Internal)
     }
 
     pub fn web_url(&self) -> Option<&str> {
@@ -99,7 +108,10 @@ mod tests {
         for (page, ..) in PAGES {
             assert_eq!(page.to_string().parse(), Ok(page));
         }
-        assert_eq!(Location::parse("OXIDE://History/"), Location::Internal(InternalPage::History));
+        assert_eq!(
+            Location::parse("OXIDE://History/"),
+            Location::Internal(InternalPage::History)
+        );
         assert_eq!(Location::parse("oxide://la").web_url(), Some("oxide://la"));
     }
 }

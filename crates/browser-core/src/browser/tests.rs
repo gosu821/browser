@@ -7,8 +7,8 @@ use std::{
 };
 
 use browser_engine::{
-    ContentBlocker, DownloadRequest, EngineError, NavigationState, PageState,
-    UserScript, ViewOptions,
+    ContentBlocker, DownloadRequest, EngineError, NavigationState, PageState, UserScript,
+    ViewOptions,
 };
 use browser_store::{DownloadState, NewLogin};
 use tempfile::TempDir;
@@ -36,7 +36,12 @@ struct FakeEngine(Rc<RefCell<FakeState>>);
 impl FakeEngine {
     fn view(&self, view: ViewId, change: impl FnOnce(&mut FakeView)) -> Result<(), EngineError> {
         let mut state = self.0.borrow_mut();
-        change(state.views.get_mut(&view).ok_or(EngineError::UnknownView(view))?);
+        change(
+            state
+                .views
+                .get_mut(&view)
+                .ok_or(EngineError::UnknownView(view))?,
+        );
         Ok(())
     }
 
@@ -46,7 +51,12 @@ impl FakeEngine {
 
     fn visible_urls(&self) -> Vec<String> {
         let state = self.0.borrow();
-        state.views.values().filter(|view| view.visible).map(|view| view.url.clone()).collect()
+        state
+            .views
+            .values()
+            .filter(|view| view.visible)
+            .map(|view| view.url.clone())
+            .collect()
     }
 }
 
@@ -61,11 +71,22 @@ impl WebEngineTrait for FakeEngine {
         let mut state = self.0.borrow_mut();
         state.next += 1;
         let id = ViewId(state.next);
-        state.views.insert(id, FakeView { url: options.url, visible: false });
+        state.views.insert(
+            id,
+            FakeView {
+                url: options.url,
+                visible: false,
+            },
+        );
         Ok(id)
     }
     fn destroy_view(&mut self, view: ViewId) -> Result<(), EngineError> {
-        self.0.borrow_mut().views.remove(&view).map(drop).ok_or(EngineError::UnknownView(view))
+        self.0
+            .borrow_mut()
+            .views
+            .remove(&view)
+            .map(drop)
+            .ok_or(EngineError::UnknownView(view))
     }
     fn navigate(&mut self, view: ViewId, url: &str) -> Result<(), EngineError> {
         self.view(view, |view| view.url = url.to_owned())
@@ -84,8 +105,14 @@ impl WebEngineTrait for FakeEngine {
     }
     fn navigation_state(&self, view: ViewId) -> Result<NavigationState, EngineError> {
         let state = self.0.borrow();
-        let view = state.views.get(&view).ok_or(EngineError::UnknownView(view))?;
-        Ok(NavigationState { url: Some(view.url.clone()), ..NavigationState::default() })
+        let view = state
+            .views
+            .get(&view)
+            .ok_or(EngineError::UnknownView(view))?;
+        Ok(NavigationState {
+            url: Some(view.url.clone()),
+            ..NavigationState::default()
+        })
     }
     fn request_favicon(&mut self, view: ViewId) -> Result<(), EngineError> {
         self.view(view, |_| {})
@@ -168,7 +195,12 @@ impl Fixture {
             http: Http::new().unwrap(),
         })
         .unwrap();
-        Self { browser, engine, events, root }
+        Self {
+            browser,
+            engine,
+            events,
+            root,
+        }
     }
 
     fn open(&mut self, url: &str) -> TabId {
@@ -182,7 +214,8 @@ impl Fixture {
     fn finish_loading(&mut self) -> TabId {
         let tab = self.browser.tabs.active().unwrap();
         let (id, view) = (tab.id, tab.view.unwrap());
-        self.browser.handle(CoreEvent::Engine(EngineEvent::LoadFinished { view }));
+        self.browser
+            .handle(CoreEvent::Engine(EngineEvent::LoadFinished { view }));
         id
     }
 
@@ -192,7 +225,11 @@ impl Fixture {
 
     fn capture(&mut self, tab: TabId, state: PageState) {
         let view = self.view_of(tab).unwrap();
-        self.browser.handle(CoreEvent::Engine(EngineEvent::PageStateCaptured { view, state }));
+        self.browser
+            .handle(CoreEvent::Engine(EngineEvent::PageStateCaptured {
+                view,
+                state,
+            }));
     }
 
     /// Xử lý sự kiện nền cho tới khi điều kiện thỏa mãn.
@@ -212,13 +249,22 @@ fn internal_pages_use_no_engine_view() {
     fixture.browser.start(&[]);
     assert_eq!(fixture.engine.live_views(), 0);
     assert_eq!(fixture.browser.content_area(), ContentArea::Interface);
-    assert!(fixture.browser.take_effects().contains(&Effect::FocusOmnibox));
+    assert!(
+        fixture
+            .browser
+            .take_effects()
+            .contains(&Effect::FocusOmnibox)
+    );
 
-    fixture.browser.execute(Command::Navigate { input: "example.com".into() });
+    fixture.browser.execute(Command::Navigate {
+        input: "example.com".into(),
+    });
     assert_eq!(fixture.engine.visible_urls(), ["https://example.com/"]);
     assert_eq!(fixture.browser.content_area(), ContentArea::Page);
 
-    fixture.browser.execute(Command::Navigate { input: "oxide://settings".into() });
+    fixture.browser.execute(Command::Navigate {
+        input: "oxide://settings".into(),
+    });
     assert_eq!(fixture.engine.live_views(), 0);
 }
 
@@ -234,7 +280,10 @@ fn only_the_active_tab_is_visible() {
     assert_eq!(fixture.engine.visible_urls(), ["https://b.vn/"]);
     fixture.browser.execute(Command::ReopenClosedTab);
     assert_eq!(fixture.engine.visible_urls(), ["https://a.vn/"]);
-    assert_eq!(fixture.browser.tabs.active().unwrap().location.to_string(), "https://a.vn/");
+    assert_eq!(
+        fixture.browser.tabs.active().unwrap().location.to_string(),
+        "https://a.vn/"
+    );
 }
 
 #[test]
@@ -250,10 +299,14 @@ fn closing_the_last_tab_quits() {
 fn closing_other_tabs_keeps_pinned_ones() {
     let mut fixture = Fixture::new();
     let pinned = fixture.open("https://ghim.vn/");
-    fixture.browser.execute(Command::TogglePinned { tab: pinned });
+    fixture
+        .browser
+        .execute(Command::TogglePinned { tab: pinned });
     let kept = fixture.open("https://giu.vn/");
     fixture.open("https://dong.vn/");
-    fixture.browser.execute(Command::CloseOtherTabs { tab: kept });
+    fixture
+        .browser
+        .execute(Command::CloseOtherTabs { tab: kept });
     let left: Vec<_> = fixture.browser.tabs.iter().map(|tab| tab.id).collect();
     assert_eq!(left, [pinned, kept]);
     assert_eq!(fixture.browser.tabs.active_id(), Some(kept));
@@ -269,21 +322,40 @@ fn idle_tabs_sleep_and_wake_at_the_same_scroll_position() {
 
     fixture.browser.tick(Instant::now());
     assert!(fixture.engine.0.borrow().capture_requests.is_empty());
-    fixture.browser.apply_memory_sample(&memory_guard::MemorySample {
-        processes: [(std::process::id(), 80_000_000)].into(),
-        browser_total: 200_000_000,
-    });
+    fixture
+        .browser
+        .apply_memory_sample(&memory_guard::MemorySample {
+            processes: [(std::process::id(), 80_000_000)].into(),
+            browser_total: 200_000_000,
+        });
     fixture.browser.tick(later);
-    fixture.capture(sleeper, PageState { scroll_y: 900.0, ..PageState::default() });
+    fixture.capture(
+        sleeper,
+        PageState {
+            scroll_y: 900.0,
+            ..PageState::default()
+        },
+    );
     assert_eq!(fixture.engine.live_views(), 1);
     let tab = fixture.browser.tabs.get(sleeper).unwrap();
     assert!(tab.is_asleep());
     assert_eq!(tab.saved_bytes, 80_000_000);
 
-    fixture.browser.execute(Command::ActivateTab { tab: sleeper });
+    fixture
+        .browser
+        .execute(Command::ActivateTab { tab: sleeper });
     fixture.finish_loading();
     assert_eq!(fixture.engine.visible_urls(), ["https://a.vn/"]);
-    assert!(fixture.engine.0.borrow().scripts.last().unwrap().contains("top: 900"));
+    assert!(
+        fixture
+            .engine
+            .0
+            .borrow()
+            .scripts
+            .last()
+            .unwrap()
+            .contains("top: 900")
+    );
     assert_eq!(fixture.browser.tabs.get(sleeper).unwrap().saved_bytes, 0);
 }
 
@@ -293,16 +365,32 @@ fn tabs_with_unsaved_input_or_reactivated_stay_awake() {
     let typing = fixture.open("https://a.vn/");
     let returned = fixture.open("https://b.vn/");
     fixture.open("https://c.vn/");
-    fixture.browser.tick(Instant::now() + Duration::from_secs(3600));
+    fixture
+        .browser
+        .tick(Instant::now() + Duration::from_secs(3600));
 
-    fixture.capture(typing, PageState { has_unsaved_input: true, ..PageState::default() });
-    fixture.browser.execute(Command::ActivateTab { tab: returned });
+    fixture.capture(
+        typing,
+        PageState {
+            has_unsaved_input: true,
+            ..PageState::default()
+        },
+    );
+    fixture
+        .browser
+        .execute(Command::ActivateTab { tab: returned });
     fixture.capture(returned, PageState::default());
     assert_eq!(fixture.engine.live_views(), 3);
 
     // Người dùng chủ động yêu cầu thì vẫn ngủ.
     fixture.browser.execute(Command::SuspendTab { tab: typing });
-    fixture.capture(typing, PageState { has_unsaved_input: true, ..PageState::default() });
+    fixture.capture(
+        typing,
+        PageState {
+            has_unsaved_input: true,
+            ..PageState::default()
+        },
+    );
     assert_eq!(fixture.view_of(typing), None);
 }
 
@@ -312,14 +400,26 @@ fn session_survives_a_restart_without_loading_background_tabs() {
     fixture.open("https://a.vn/");
     fixture.open("https://b.vn/");
     fixture.browser.shut_down();
-    let Fixture { browser, engine, root, .. } = fixture;
+    let Fixture {
+        browser,
+        engine,
+        root,
+        ..
+    } = fixture;
     drop((browser, engine));
 
     let mut fixture = Fixture::at(root);
     fixture.browser.start(&["vnexpress.net".into()]);
-    let urls: Vec<_> =
-        fixture.browser.tabs.iter().map(|tab| tab.location.to_string()).collect();
-    assert_eq!(urls, ["https://a.vn/", "https://b.vn/", "https://vnexpress.net/"]);
+    let urls: Vec<_> = fixture
+        .browser
+        .tabs
+        .iter()
+        .map(|tab| tab.location.to_string())
+        .collect();
+    assert_eq!(
+        urls,
+        ["https://a.vn/", "https://b.vn/", "https://vnexpress.net/"]
+    );
     assert_eq!(fixture.engine.visible_urls(), ["https://vnexpress.net/"]);
     assert_eq!(fixture.engine.live_views(), 1);
 }
@@ -329,19 +429,28 @@ fn pages_may_only_open_web_urls() {
     let mut fixture = Fixture::new();
     let opener = fixture.open("https://a.vn/");
     let view = fixture.view_of(opener).unwrap();
-    for url in ["file:///etc/passwd", "oxide://passwords", "javascript:alert(1)", ""] {
-        fixture.browser.handle(CoreEvent::Engine(EngineEvent::NewTabRequested {
-            opener: view,
-            url: url.into(),
-            foreground: true,
-        }));
+    for url in [
+        "file:///etc/passwd",
+        "oxide://passwords",
+        "javascript:alert(1)",
+        "",
+    ] {
+        fixture
+            .browser
+            .handle(CoreEvent::Engine(EngineEvent::NewTabRequested {
+                opener: view,
+                url: url.into(),
+                foreground: true,
+            }));
     }
     assert_eq!(fixture.browser.tabs.len(), 1);
-    fixture.browser.handle(CoreEvent::Engine(EngineEvent::NewTabRequested {
-        opener: view,
-        url: "https://b.vn/".into(),
-        foreground: false,
-    }));
+    fixture
+        .browser
+        .handle(CoreEvent::Engine(EngineEvent::NewTabRequested {
+            opener: view,
+            url: "https://b.vn/".into(),
+            foreground: false,
+        }));
     assert_eq!(fixture.browser.tabs.len(), 2);
     assert_eq!(fixture.browser.tabs.active_id(), Some(opener));
 }
@@ -351,21 +460,28 @@ fn crashed_tabs_are_replaced_by_the_interface_and_can_reload() {
     let mut fixture = Fixture::new();
     let tab = fixture.open("https://a.vn/");
     let view = fixture.view_of(tab).unwrap();
-    fixture.browser.handle(CoreEvent::Engine(EngineEvent::ProcessGone { view }));
+    fixture
+        .browser
+        .handle(CoreEvent::Engine(EngineEvent::ProcessGone { view }));
     assert_eq!(fixture.browser.content_area(), ContentArea::Interface);
     assert!(!fixture.browser.tabs.get(tab).unwrap().is_asleep());
-    fixture.browser.execute(Command::Reload { tab: None, bypass_cache: false });
+    fixture.browser.execute(Command::Reload {
+        tab: None,
+        bypass_cache: false,
+    });
     assert_eq!(fixture.engine.visible_urls(), ["https://a.vn/"]);
 }
 
 fn submit(fixture: &mut Fixture, password: &str) {
     let view = fixture.browser.active_view().unwrap();
-    fixture.browser.handle(CoreEvent::Engine(EngineEvent::CredentialsSubmitted {
-        view,
-        page_url: "https://a.vn/login".into(),
-        username: "an".into(),
-        password: password.into(),
-    }));
+    fixture
+        .browser
+        .handle(CoreEvent::Engine(EngineEvent::CredentialsSubmitted {
+            view,
+            page_url: "https://a.vn/login".into(),
+            username: "an".into(),
+            password: password.into(),
+        }));
 }
 
 #[test]
@@ -383,12 +499,29 @@ fn logins_are_offered_saved_and_filled_only_on_their_origin() {
 
     let id = fixture.browser.profile.store.logins("").unwrap()[0].id;
     fixture.browser.execute(Command::FillLogin { id });
-    assert!(fixture.engine.0.borrow().scripts.last().unwrap().contains("mat-khau-1"));
+    assert!(
+        fixture
+            .engine
+            .0
+            .borrow()
+            .scripts
+            .last()
+            .unwrap()
+            .contains("mat-khau-1")
+    );
 
     fixture.engine.0.borrow_mut().scripts.clear();
     fixture.open("https://gia-mao.vn/");
     fixture.browser.execute(Command::FillLogin { id });
-    assert!(fixture.engine.0.borrow().scripts.iter().all(|script| !script.contains("mat-khau")));
+    assert!(
+        fixture
+            .engine
+            .0
+            .borrow()
+            .scripts
+            .iter()
+            .all(|script| !script.contains("mat-khau"))
+    );
 
     fixture.browser.execute(Command::ActivatePreviousTab);
     submit(&mut fixture, "mat-khau-3");
@@ -404,10 +537,18 @@ fn history_records_each_page_once_with_its_title() {
     let view = fixture.view_of(tab).unwrap();
     fixture
         .browser
-        .handle(CoreEvent::Engine(EngineEvent::TitleChanged { view, title: "Trang A".into() }));
+        .handle(CoreEvent::Engine(EngineEvent::TitleChanged {
+            view,
+            title: "Trang A".into(),
+        }));
     fixture.finish_loading();
-    let found =
-        fixture.browser.query(Query::History { query: String::new(), before_ms: None }).unwrap();
+    let found = fixture
+        .browser
+        .query(Query::History {
+            query: String::new(),
+            before_ms: None,
+        })
+        .unwrap();
     assert_eq!(found["entries"].as_array().unwrap().len(), 1);
     assert_eq!(found["entries"][0]["title"], "Trang A");
     assert_eq!(found["entries"][0]["url"], "https://a.vn/");
@@ -430,8 +571,13 @@ fn bookmarking_toggles_and_opens_folders_in_background() {
     fixture.browser.execute(Command::ToggleBookmark);
     assert_eq!(fixture.browser.bookmarks_bar.len(), 1);
     let bar = browser_store::RootFolder::Bar.id();
-    fixture.browser.execute(Command::OpenBookmarkFolder { id: bar });
-    assert_eq!((fixture.browser.tabs.len(), fixture.engine.live_views()), (2, 2));
+    fixture
+        .browser
+        .execute(Command::OpenBookmarkFolder { id: bar });
+    assert_eq!(
+        (fixture.browser.tabs.len(), fixture.engine.live_views()),
+        (2, 2)
+    );
     fixture.browser.execute(Command::ToggleBookmark);
     assert!(fixture.browser.bookmarks_bar.is_empty());
 }
@@ -440,14 +586,29 @@ fn bookmarking_toggles_and_opens_folders_in_background() {
 fn passwords_never_appear_in_the_pushed_state() {
     let mut fixture = Fixture::new();
     fixture.open("https://a.vn/login");
-    let login =
-        NewLogin { url: "https://a.vn/", username: "an", password: "sieu-mat", created_ms: 1 };
-    fixture.browser.profile.store.save_login(&fixture.browser.profile.vault, &login).unwrap();
+    let login = NewLogin {
+        url: "https://a.vn/",
+        username: "an",
+        password: "sieu-mat",
+        created_ms: 1,
+    };
+    fixture
+        .browser
+        .profile
+        .store
+        .save_login(&fixture.browser.profile.vault, &login)
+        .unwrap();
     submit(&mut fixture, "sieu-mat-2");
     let state = serde_json::json!(fixture.browser.sections()).to_string();
     assert!(state.contains("https://a.vn") && !state.contains("sieu-mat"));
-    assert_eq!(fixture.browser.tabs.active().unwrap().location.web_url(), Some("https://a.vn/login"));
-    assert_eq!(Location::parse("https://a.vn/login").to_string(), "https://a.vn/login");
+    assert_eq!(
+        fixture.browser.tabs.active().unwrap().location.web_url(),
+        Some("https://a.vn/login")
+    );
+    assert_eq!(
+        Location::parse("https://a.vn/login").to_string(),
+        "https://a.vn/login"
+    );
 }
 
 mod downloads {
@@ -468,7 +629,9 @@ mod downloads {
     }
 
     fn body() -> Vec<u8> {
-        (0..9_000_000u32).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect()
+        (0..9_000_000u32)
+            .map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect()
     }
 
     fn serve() -> Server {
@@ -486,7 +649,11 @@ mod downloads {
                 });
             }
         });
-        Server { address, ranges, slow }
+        Server {
+            address,
+            ranges,
+            slow,
+        }
     }
 
     fn respond(
@@ -497,8 +664,9 @@ mod downloads {
     ) -> std::io::Result<()> {
         let mut lines = BufReader::new(stream.try_clone()?).lines();
         let path = lines.next().unwrap()?.split(' ').nth(1).unwrap().to_owned();
-        let headers: Vec<String> =
-            lines.map_while(|line| line.ok().filter(|line| !line.is_empty())).collect();
+        let headers: Vec<String> = lines
+            .map_while(|line| line.ok().filter(|line| !line.is_empty()))
+            .collect();
         let header = |name: &str| {
             headers.iter().find_map(|line| {
                 let (key, value) = line.split_once(": ")?;
@@ -558,10 +726,17 @@ mod downloads {
     fn assert_complete(fixture: &Fixture) {
         let record = &fixture.browser.downloads[0];
         assert_eq!(record.state, DownloadState::Completed, "{:?}", record.error);
-        assert!(std::fs::read(&record.path).unwrap() == body(), "nội dung tệp bị sai");
+        assert!(
+            std::fs::read(&record.path).unwrap() == body(),
+            "nội dung tệp bị sai"
+        );
         assert_eq!(record.received_bytes, 9_000_000);
         let directory = Path::new(&record.path).parent().unwrap();
-        assert_eq!(std::fs::read_dir(directory).unwrap().count(), 1, "còn sót tệp tạm");
+        assert_eq!(
+            std::fs::read_dir(directory).unwrap().count(),
+            1,
+            "còn sót tệp tạm"
+        );
     }
 
     #[test]
@@ -633,7 +808,9 @@ mod downloads {
         let mut fixture = Fixture::new();
         let tab = fixture.open("https://a.vn/");
         let event = request(&server, "/html");
-        let CoreEvent::DownloadRequested(download) = &event else { unreachable!() };
+        let CoreEvent::DownloadRequested(download) = &event else {
+            unreachable!()
+        };
         let download = download.clone();
         fixture.browser.handle(event);
         fixture.pump_until(|browser| browser.downloads.is_empty());
@@ -641,6 +818,9 @@ mod downloads {
         assert_eq!(fixture.engine.0.borrow().views[&view].url, download.url);
         // Lần này nhân hiển thị được tự tải.
         let decision = fixture.browser.router.policy()(&download);
-        assert!(matches!(decision, browser_engine::DownloadDecision::Native(_)));
+        assert!(matches!(
+            decision,
+            browser_engine::DownloadDecision::Native(_)
+        ));
     }
 }

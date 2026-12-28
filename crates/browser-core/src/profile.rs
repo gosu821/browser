@@ -37,13 +37,16 @@ impl ProfilePaths {
         if let Some(path) = env::var_os(DATA_DIR_VARIABLE) {
             return Ok(path.into());
         }
-        let directories = ProjectDirs::from("", "", crate::PRODUCT_NAME)
-            .ok_or(CoreError::NoDataDirectory)?;
+        let directories =
+            ProjectDirs::from("", "", crate::PRODUCT_NAME).ok_or(CoreError::NoDataDirectory)?;
         Ok(directories.data_local_dir().to_owned())
     }
 
     fn new(root: PathBuf) -> Self {
-        Self { web_data: root.join("web"), root }
+        Self {
+            web_data: root.join("web"),
+            root,
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -93,7 +96,14 @@ impl Profile {
         let store = Store::open(&paths.database())?;
         store.pause_interrupted_downloads()?;
         let vault = Vault::open(&paths.root.to_string_lossy(), &paths.vault_key())?;
-        Ok(Self { store, vault, paths, incognito: false, _lock: Some(lock), _temporary: None })
+        Ok(Self {
+            store,
+            vault,
+            paths,
+            incognito: false,
+            _lock: Some(lock),
+            _temporary: None,
+        })
     }
 
     /// Hồ sơ chỉ sống trong RAM. Cài đặt, dấu trang và công cụ tìm kiếm được chép từ hồ sơ
@@ -133,7 +143,10 @@ impl Profile {
 
 /// Ưu tiên tmpfs để dữ liệu ẩn danh không bao giờ chạm tới đĩa.
 fn volatile_dir() -> PathBuf {
-    let candidates = [env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), Some("/dev/shm".into())];
+    let candidates = [
+        env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+        Some("/dev/shm".into()),
+    ];
     candidates
         .into_iter()
         .flatten()
@@ -146,7 +159,8 @@ fn create_private_dir(path: &Path) -> Result<(), CoreError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(CoreError::io(path))?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(CoreError::io(path))?;
     }
     Ok(())
 }
@@ -170,8 +184,12 @@ fn copy_bookmarks(
     to: &Store,
 ) -> Result<(), CoreError> {
     for BookmarkNode { bookmark, children } in nodes {
-        let id =
-            to.add_bookmark(parent, &bookmark.title, bookmark.url.as_deref(), bookmark.added_ms)?;
+        let id = to.add_bookmark(
+            parent,
+            &bookmark.title,
+            bookmark.url.as_deref(),
+            bookmark.added_ms,
+        )?;
         if let (Some(url), Some(favicon)) = (&bookmark.url, &bookmark.favicon) {
             to.save_favicon(url, favicon)?;
         }
@@ -198,17 +216,37 @@ mod tests {
     fn incognito_sees_bookmarks_but_leaves_nothing_behind() {
         let root = tempfile::tempdir().unwrap();
         let main = Profile::open(root.path().into()).unwrap();
-        let folder =
-            main.store.add_bookmark(RootFolder::Bar.id(), "Thư mục", None, 1).unwrap();
-        main.store.add_bookmark(folder, "A", Some("https://a.vn/"), 1).unwrap();
-        main.store.record_visit("https://bi-mat.vn/", "", 1, false).unwrap();
+        let folder = main
+            .store
+            .add_bookmark(RootFolder::Bar.id(), "Thư mục", None, 1)
+            .unwrap();
+        main.store
+            .add_bookmark(folder, "A", Some("https://a.vn/"), 1)
+            .unwrap();
+        main.store
+            .record_visit("https://bi-mat.vn/", "", 1, false)
+            .unwrap();
 
         let incognito = Profile::open_incognito(root.path().into()).unwrap();
-        let folder = incognito.store.bookmarks_in(RootFolder::Bar.id()).unwrap().remove(0).id;
+        let folder = incognito
+            .store
+            .bookmarks_in(RootFolder::Bar.id())
+            .unwrap()
+            .remove(0)
+            .id;
         assert_eq!(incognito.store.bookmarks_in(folder).unwrap()[0].title, "A");
-        assert!(incognito.store.history("", i64::MAX, 10).unwrap().is_empty());
+        assert!(
+            incognito
+                .store
+                .history("", i64::MAX, 10)
+                .unwrap()
+                .is_empty()
+        );
 
-        incognito.store.record_visit("https://rieng-tu.vn/", "", 1, false).unwrap();
+        incognito
+            .store
+            .record_visit("https://rieng-tu.vn/", "", 1, false)
+            .unwrap();
         let web_data = incognito.paths.web_data.clone();
         assert!(web_data.is_dir() && !web_data.starts_with(root.path()));
         drop(incognito);

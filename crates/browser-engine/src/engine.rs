@@ -119,28 +119,66 @@ pub type DownloadPolicy = Rc<dyn Fn(&DownloadRequest) -> DownloadDecision>;
 /// deadlock.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineEvent {
-    LoadStarted { view: ViewId },
-    LoadFinished { view: ViewId },
+    LoadStarted {
+        view: ViewId,
+    },
+    LoadFinished {
+        view: ViewId,
+    },
     /// URL hoặc khả năng tiến/lùi đã đổi mà không tải trang (ví dụ `history.pushState`).
-    NavigationStateChanged { view: ViewId },
-    TitleChanged { view: ViewId, title: String },
-    FaviconChanged { view: ViewId, url: String },
-    PageStateCaptured { view: ViewId, state: PageState },
-    NewTabRequested { opener: ViewId, url: String, foreground: bool },
+    NavigationStateChanged {
+        view: ViewId,
+    },
+    TitleChanged {
+        view: ViewId,
+        title: String,
+    },
+    FaviconChanged {
+        view: ViewId,
+        url: String,
+    },
+    PageStateCaptured {
+        view: ViewId,
+        state: PageState,
+    },
+    NewTabRequested {
+        opener: ViewId,
+        url: String,
+        foreground: bool,
+    },
     /// Trang bật/tắt chế độ toàn màn hình (ví dụ trình phát video).
-    FullscreenChanged { view: ViewId, fullscreen: bool },
+    FullscreenChanged {
+        view: ViewId,
+        fullscreen: bool,
+    },
     /// Tiến trình hiển thị của trang đã chết (crash hoặc hết bộ nhớ).
-    ProcessGone { view: ViewId },
+    ProcessGone {
+        view: ViewId,
+    },
     /// Bộ chặn nội dung vừa chặn một yêu cầu mạng của trang.
-    RequestBlocked { view: ViewId },
+    RequestBlocked {
+        view: ViewId,
+    },
     /// Bộ chặn nội dung mới đã có hiệu lực trên mọi view.
     ContentBlockerReady,
     /// Người dùng gửi biểu mẫu đăng nhập. Dữ liệu do trang cung cấp nên không đáng tin;
     /// `page_url` thì do nhân hiển thị xác nhận.
-    CredentialsSubmitted { view: ViewId, page_url: String, username: String, password: String },
+    CredentialsSubmitted {
+        view: ViewId,
+        page_url: String,
+        username: String,
+        password: String,
+    },
     /// Tin nhắn từ content script của một tiện ích.
-    UserScriptMessage { world: String, body: String },
-    DownloadFinished { url: String, path: Option<PathBuf>, success: bool },
+    UserScriptMessage {
+        world: String,
+        body: String,
+    },
+    DownloadFinished {
+        url: String,
+        path: Option<PathBuf>,
+        success: bool,
+    },
 }
 
 pub type EventSink = Arc<dyn Fn(EngineEvent) + Send + Sync>;

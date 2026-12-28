@@ -71,7 +71,9 @@ pub fn read(
         let value = if encrypted.is_empty() {
             Ok(row.get(2)?)
         } else {
-            decryptor.decrypt(&encrypted).and_then(|plain| decode_value(&plain, &domain))
+            decryptor
+                .decrypt(&encrypted)
+                .and_then(|plain| decode_value(&plain, &domain))
         };
         match value {
             Ok(value) => {

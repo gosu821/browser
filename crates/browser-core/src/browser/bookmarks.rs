@@ -14,8 +14,12 @@ impl Browser {
     }
 
     pub(super) fn toggle_bookmark(&mut self) -> Result {
-        let Some(tab) = self.tabs.active() else { return Ok(()) };
-        let Some(url) = tab.location.web_url() else { return Ok(()) };
+        let Some(tab) = self.tabs.active() else {
+            return Ok(());
+        };
+        let Some(url) = tab.location.web_url() else {
+            return Ok(());
+        };
         let store = &self.profile.store;
         match store.find_bookmark(url)? {
             Some(id) => store.remove_bookmark(id)?,

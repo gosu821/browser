@@ -2,7 +2,11 @@ use serde::Deserialize;
 
 /// Dữ liệu mà các trang nội bộ hỏi khi cần, thay vì được đẩy liên tục.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Query {
     Suggest {
         input: String,

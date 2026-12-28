@@ -3,7 +3,10 @@ use std::path::PathBuf;
 #[derive(Debug, thiserror::Error)]
 pub enum ExtensionError {
     #[error("không đọc được {path}: {source}")]
-    Io { path: PathBuf, source: std::io::Error },
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
 
     #[error("manifest.json không hợp lệ: {0}")]
     Manifest(#[from] serde_json::Error),

@@ -44,7 +44,9 @@ impl DownloadRouter {
             native_only: RefCell::default(),
             sink,
         };
-        Self { state: Rc::new(state) }
+        Self {
+            state: Rc::new(state),
+        }
     }
 
     pub fn set_directory(&self, directory: PathBuf) {
@@ -106,7 +108,12 @@ pub struct ProgressReport {
 
 impl Transfers {
     pub fn new(http: Http, runtime: Handle, sink: CoreSink) -> Self {
-        Self { http, runtime, sink, active: HashMap::new() }
+        Self {
+            http,
+            runtime,
+            sink,
+            active: HashMap::new(),
+        }
     }
 
     /// Bắt đầu tải, hoặc tải tiếp nếu cạnh tệp đích còn phần tải dở hợp lệ.
@@ -130,8 +137,15 @@ impl Transfers {
                 }
             }
         });
-        self.active
-            .insert(id, Active { progress, stop, measured: (Instant::now(), 0), speed: 0 });
+        self.active.insert(
+            id,
+            Active {
+                progress,
+                stop,
+                measured: (Instant::now(), 0),
+                speed: 0,
+            },
+        );
     }
 
     /// Yêu cầu dừng; kết quả tới qua [`CoreEvent::DownloadEnded`].

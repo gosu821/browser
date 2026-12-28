@@ -22,7 +22,11 @@ pub enum RuleFormat {
 
 impl RuleFormat {
     pub fn for_platform() -> Self {
-        if cfg!(windows) { Self::PerRequest } else { Self::WebKit }
+        if cfg!(windows) {
+            Self::PerRequest
+        } else {
+            Self::WebKit
+        }
     }
 }
 
@@ -45,17 +49,26 @@ pub struct BlockRules {
 impl BlockRules {
     /// `exceptions` là những tên miền được phép hiện quảng cáo.
     pub fn load(lists: &FilterLists, exceptions: &[String], format: RuleFormat) -> Self {
-        let exceptions: HashSet<String> =
-            exceptions.iter().map(|domain| domain.to_lowercase()).collect();
+        let exceptions: HashSet<String> = exceptions
+            .iter()
+            .map(|domain| domain.to_lowercase())
+            .collect();
         let texts = lists.load();
         let revision = revision(&texts, &exceptions);
         let engine = (format == RuleFormat::PerRequest)
             .then(|| Engine::new_with_filter_set(filter_set(texts, false)));
-        Self { lists: lists.clone(), exceptions: Arc::new(exceptions), engine, revision }
+        Self {
+            lists: lists.clone(),
+            exceptions: Arc::new(exceptions),
+            engine,
+            revision,
+        }
     }
 
     pub fn should_block(&self, request: &ResourceRequest<'_>) -> bool {
-        let Some(engine) = &self.engine else { return false };
+        let Some(engine) = &self.engine else {
+            return false;
+        };
         let kind = request.kind.as_filter_type();
         // Trang chính (nguồn chưa có hoặc chính là nó) không bao giờ bị chặn.
         if request.source_url.is_empty() || request.source_url == request.url {
@@ -64,7 +77,8 @@ impl BlockRules {
         let Ok(parsed) = Request::new(request.url, request.source_url, kind, "GET") else {
             return false;
         };
-        !self.is_exception(request.source_url) && engine.check_network_request(&parsed).should_block()
+        !self.is_exception(request.source_url)
+            && engine.check_network_request(&parsed).should_block()
     }
 
     fn is_exception(&self, source_url: &str) -> bool {
@@ -116,19 +130,28 @@ fn revision(lists: &[String], exceptions: &HashSet<String>) -> String {
         hasher.update(text);
         hasher.update([0]);
     }
-    hasher.finalize().iter().take(12).fold(String::new(), |mut hex, byte| {
-        // Ghi vào `String` không bao giờ thất bại.
-        let _ = write!(hex, "{byte:02x}");
-        hex
-    })
+    hasher
+        .finalize()
+        .iter()
+        .take(12)
+        .fold(String::new(), |mut hex, byte| {
+            // Ghi vào `String` không bao giờ thất bại.
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }
 
 fn webkit_rules(texts: Vec<String>, exceptions: &HashSet<String>) -> String {
     // Chỉ thất bại khi `FilterSet` không giữ lại luật gốc, mà ở đây luôn giữ.
-    let (mut rules, _) = filter_set(texts, true).into_content_blocking().unwrap_or_default();
+    let (mut rules, _) = filter_set(texts, true)
+        .into_content_blocking()
+        .unwrap_or_default();
     if rules.len() >= WEBKIT_RULE_LIMIT {
         // Luật ẩn phần tử không tiết kiệm băng thông hay RAM nên bị bỏ trước.
-        tracing::warn!(rules = rules.len(), "quá nhiều luật cho WebKit, bỏ luật ẩn phần tử");
+        tracing::warn!(
+            rules = rules.len(),
+            "quá nhiều luật cho WebKit, bỏ luật ẩn phần tử"
+        );
         rules.retain(|rule| rule.action.typ != CbType::CssDisplayNone);
         rules.truncate(WEBKIT_RULE_LIMIT - 1);
     }
@@ -140,7 +163,10 @@ fn webkit_rules(texts: Vec<String>, exceptions: &HashSet<String>) -> String {
             .collect();
         domains.sort();
         rules.push(CbRule {
-            action: CbAction { typ: CbType::IgnorePreviousRules, selector: None },
+            action: CbAction {
+                typ: CbType::IgnorePreviousRules,
+                selector: None,
+            },
             trigger: CbTrigger {
                 url_filter: ".*".into(),
                 if_domain: Some(domains),
@@ -162,14 +188,21 @@ mod tests {
     use crate::FILTER_LISTS;
 
     fn request<'a>(url: &'a str, source_url: &'a str) -> ResourceRequest<'a> {
-        ResourceRequest { url, source_url, kind: ResourceKind::Script }
+        ResourceRequest {
+            url,
+            source_url,
+            kind: ResourceKind::Script,
+        }
     }
 
     const FILTERS: &str = "||ads.example^\n@@||ads.example/ok.js\n##.banner\n";
 
     fn lists(directory: &Path) -> FilterLists {
         let lists = FilterLists::new(directory);
-        let text = format!("[Adblock Plus 2.0]\n{FILTERS}{}", "! chú thích\n".repeat(10_000));
+        let text = format!(
+            "[Adblock Plus 2.0]\n{FILTERS}{}",
+            "! chú thích\n".repeat(10_000)
+        );
         lists.save(&FILTER_LISTS[0], &text).unwrap();
         lists
     }
@@ -177,8 +210,11 @@ mod tests {
     #[test]
     fn blocks_requests_except_on_allowed_sites() {
         let directory = tempfile::tempdir().unwrap();
-        let rules =
-            BlockRules::load(&lists(directory.path()), &["Bao.vn".into()], RuleFormat::PerRequest);
+        let rules = BlockRules::load(
+            &lists(directory.path()),
+            &["Bao.vn".into()],
+            RuleFormat::PerRequest,
+        );
         assert!(rules.should_block(&request("https://ads.example/a.js", "https://x.vn/")));
         assert!(!rules.should_block(&request("https://ads.example/ok.js", "https://x.vn/")));
         assert!(!rules.should_block(&request("https://x.vn/app.js", "https://x.vn/")));
@@ -190,12 +226,18 @@ mod tests {
     #[test]
     fn webkit_rules_end_with_site_exceptions() {
         let directory = tempfile::tempdir().unwrap();
-        let rules =
-            BlockRules::load(&lists(directory.path()), &["bao.vn".into()], RuleFormat::WebKit);
+        let rules = BlockRules::load(
+            &lists(directory.path()),
+            &["bao.vn".into()],
+            RuleFormat::WebKit,
+        );
         let json = (rules.into_content_blocker().webkit_rules)();
         let json: Vec<Value> = serde_json::from_str(&json).unwrap();
         assert!(json.iter().any(|rule| rule["action"]["type"] == "block"));
-        assert!(json.iter().any(|rule| rule["action"]["selector"] == ".banner"));
+        assert!(
+            json.iter()
+                .any(|rule| rule["action"]["selector"] == ".banner")
+        );
         let last = json.last().unwrap();
         assert_eq!(last["action"]["type"], "ignore-previous-rules");
         assert_eq!(last["trigger"]["if-domain"][0], "*bao.vn");

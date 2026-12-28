@@ -13,7 +13,10 @@ mod tests {
     #[test]
     fn converts_known_timestamps() {
         // 2024-01-01T00:00:00Z
-        assert_eq!(webkit_to_unix_ms(13_348_540_800_000_000), Some(1_704_067_200_000));
+        assert_eq!(
+            webkit_to_unix_ms(13_348_540_800_000_000),
+            Some(1_704_067_200_000)
+        );
         assert_eq!(webkit_to_unix_ms(11_644_473_600_000_000), Some(0));
         assert_eq!(webkit_to_unix_ms(0), None);
     }

@@ -14,17 +14,29 @@ use crate::{
 
 impl Browser {
     pub(super) fn apply_download_directory(&mut self) {
-        let directory = self.settings.download_directory.as_deref().filter(|path| !path.is_empty());
+        let directory = self
+            .settings
+            .download_directory
+            .as_deref()
+            .filter(|path| !path.is_empty());
         self.router.set_directory(
             directory.map_or_else(Profile::default_download_directory, PathBuf::from),
         );
     }
 
     fn record(&self, id: DownloadId) -> Result<&DownloadRecord> {
-        Ok(self.downloads.iter().find(|record| record.id == id).ok_or(StoreError::NotFound)?)
+        Ok(self
+            .downloads
+            .iter()
+            .find(|record| record.id == id)
+            .ok_or(StoreError::NotFound)?)
     }
 
-    fn update_record(&mut self, id: DownloadId, change: impl FnOnce(&mut DownloadRecord)) -> Result {
+    fn update_record(
+        &mut self,
+        id: DownloadId,
+        change: impl FnOnce(&mut DownloadRecord),
+    ) -> Result {
         if let Some(record) = self.downloads.iter_mut().find(|record| record.id == id) {
             change(record);
             self.profile.store.update_download(record)?;
@@ -58,7 +70,14 @@ impl Browser {
         let target = unique_path(&self.router.directory(), &request.suggested_name);
         let id = self.add_record(&request.url, &target)?;
         let headers = self.download_headers(&request)?;
-        self.transfers.start(id, TransferRequest { url: request.url, headers, target });
+        self.transfers.start(
+            id,
+            TransferRequest {
+                url: request.url,
+                headers,
+                target,
+            },
+        );
         Ok(())
     }
 
@@ -78,9 +97,15 @@ impl Browser {
         if let Some(view) = view {
             set(COOKIE, self.engine.cookie_header(view, &request.url)?);
         }
-        let page = request.view.and_then(|view| self.tabs.by_view(view)?.location.web_url());
+        let page = request
+            .view
+            .and_then(|view| self.tabs.by_view(view)?.location.web_url());
         // Chỉ gửi nguồn gốc, theo chính sách `strict-origin-when-cross-origin` của trình duyệt.
-        set(REFERER, page.and_then(browser_store::login_origin).map(|origin| origin + "/"));
+        set(
+            REFERER,
+            page.and_then(browser_store::login_origin)
+                .map(|origin| origin + "/"),
+        );
         Ok(headers)
     }
 
@@ -90,14 +115,24 @@ impl Browser {
             return Ok(());
         }
         let target = PathBuf::from(&record.path);
-        let request =
-            DownloadRequest { view: None, url: record.url.clone(), suggested_name: String::new() };
+        let request = DownloadRequest {
+            view: None,
+            url: record.url.clone(),
+            suggested_name: String::new(),
+        };
         let headers = self.download_headers(&request)?;
         self.update_record(id, |record| {
             record.state = DownloadState::Running;
             record.error = None;
         })?;
-        self.transfers.start(id, TransferRequest { url: request.url, headers, target });
+        self.transfers.start(
+            id,
+            TransferRequest {
+                url: request.url,
+                headers,
+                target,
+            },
+        );
         Ok(())
     }
 
@@ -136,7 +171,9 @@ impl Browser {
     }
 
     pub(super) fn download_progressed(&mut self, id: DownloadId) {
-        let Some(report) = self.transfers.measure(id) else { return };
+        let Some(report) = self.transfers.measure(id) else {
+            return;
+        };
         self.speeds.insert(id, report.bytes_per_second);
         if let Some(record) = self.downloads.iter_mut().find(|record| record.id == id) {
             record.received_bytes = clamp_i64(report.received);
@@ -152,7 +189,9 @@ impl Browser {
     ) -> Result {
         let report = self.transfers.finish(id);
         self.speeds.remove(&id);
-        let Ok(record) = self.record(id) else { return Ok(()) };
+        let Ok(record) = self.record(id) else {
+            return Ok(());
+        };
         let (url, target) = (record.url.clone(), PathBuf::from(&record.path));
         if record.state == DownloadState::Cancelled {
             discard_partial(&target);
@@ -169,7 +208,11 @@ impl Browser {
             self.engine.navigate(view, &url)?;
             return self.remove_download(id);
         }
-        let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = target
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         match &result {
             Ok(Outcome::Completed) => self.toast(format!("Đã tải xong {name}")),
             Ok(Outcome::Stopped) => {}
@@ -190,7 +233,11 @@ impl Browser {
 
     pub(super) fn native_download_started(&mut self, url: &str, path: &Path) -> Result {
         // URL `data:` có thể nặng cả MB; không cần lưu nguyên văn vào lịch sử tải.
-        let shown = if url.starts_with("data:") { "data:" } else { url };
+        let shown = if url.starts_with("data:") {
+            "data:"
+        } else {
+            url
+        };
         self.add_record(shown, path).map(drop)
     }
 
@@ -211,14 +258,19 @@ impl Browser {
         let Some((id, target)) = found.map(|record| (record.id, record.path.clone())) else {
             return Ok(());
         };
-        let size = std::fs::metadata(&target).map(|metadata| clamp_i64(metadata.len())).ok();
+        let size = std::fs::metadata(&target)
+            .map(|metadata| clamp_i64(metadata.len()))
+            .ok();
         self.update_record(id, |record| {
             record.received_bytes = size.unwrap_or_default();
             record.total_bytes = size;
             (record.state, record.error) = if success {
                 (DownloadState::Completed, None)
             } else {
-                (DownloadState::Failed, Some("nhân hiển thị báo tải thất bại".into()))
+                (
+                    DownloadState::Failed,
+                    Some("nhân hiển thị báo tải thất bại".into()),
+                )
             };
         })
     }

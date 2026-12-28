@@ -62,7 +62,9 @@ pub struct Credentials {
 
 /// Các nền tảng trả kết quả script dưới dạng JSON; kết quả của ta luôn là chuỗi.
 pub fn decode_string(result: &str) -> Option<String> {
-    serde_json::from_str::<String>(result).ok().filter(|value| !value.is_empty())
+    serde_json::from_str::<String>(result)
+        .ok()
+        .filter(|value| !value.is_empty())
 }
 
 pub fn decode_favicon(result: &str) -> Option<String> {
@@ -80,7 +82,9 @@ pub fn decode_credentials(message: &str) -> Option<Credentials> {
     if message.len() > MAX_CREDENTIAL_LEN {
         return None;
     }
-    serde_json::from_str::<Credentials>(message).ok().filter(|c| !c.password.is_empty())
+    serde_json::from_str::<Credentials>(message)
+        .ok()
+        .filter(|c| !c.password.is_empty())
 }
 
 #[cfg(test)]

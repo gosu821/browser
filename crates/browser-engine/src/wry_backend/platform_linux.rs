@@ -20,10 +20,11 @@ use gtk::{
 use tao::{platform::unix::WindowExtUnix, window::Window};
 use url::Url;
 use webkit2gtk::{
-    CacheModel, DownloadExt, HardwareAccelerationPolicy, NavigationPolicyDecision, NavigationPolicyDecisionExt, NavigationType,
-    PolicyDecisionExt, PolicyDecisionType, SettingsExt, URIRequestExt, UserContentInjectedFrames,
-    UserContentManager, UserContentManagerExt, UserScript as WebKitUserScript,
-    UserScriptInjectionTime, WebContextExt, WebViewExt, ffi,
+    CacheModel, DownloadExt, HardwareAccelerationPolicy, NavigationPolicyDecision,
+    NavigationPolicyDecisionExt, NavigationType, PolicyDecisionExt, PolicyDecisionType,
+    SettingsExt, URIRequestExt, UserContentInjectedFrames, UserContentManager,
+    UserContentManagerExt, UserScript as WebKitUserScript, UserScriptInjectionTime, WebContextExt,
+    WebViewExt, ffi,
 };
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
@@ -34,6 +35,8 @@ use crate::{
 };
 
 const EXTENSION_MESSAGE_HANDLER: &str = "oxideExtension";
+/// Tên tệp mà WebKit đặt cho mỗi bộ lọc đã biên dịch: tiền tố này rồi tới mã phiên bản.
+const COMPILED_FILTER_PREFIX: &str = "ContentRuleList-";
 
 pub struct Container {
     fixed: gtk::Fixed,
@@ -55,12 +58,13 @@ impl Container {
         // GTK giao phím cho cửa sổ trước rồi mới tới WebView đang có focus, nên chỉ cần bắt
         // một lần ở đây là phím tắt hoạt động trên mọi trang.
         let handler = options.accelerators.clone();
-        window.gtk_window().connect_key_press_event(move |_, event| {
-            match chord_from_event(event) {
+        window
+            .gtk_window()
+            .connect_key_press_event(move |_, event| match chord_from_event(event) {
                 Some(chord) if handler(chord) => glib::Propagation::Stop,
                 _ => glib::Propagation::Proceed,
-            }
-        });
+            });
+        repaint_when_uncovered(window.gtk_window());
         Ok(Self { fixed })
     }
 
@@ -95,6 +99,19 @@ impl Container {
     }
 }
 
+/// Trên X11 không có compositor, WebKit không vẽ lại phần trang vừa bị menu hoặc cửa sổ khác
+/// che. Khi có compositor hoặc trên Wayland, sự kiện này không xảy ra.
+fn repaint_when_uncovered(window: &gtk::ApplicationWindow) {
+    window.add_events(gdk::EventMask::VISIBILITY_NOTIFY_MASK);
+    window.connect_event(|window, event| {
+        let visibility = event.downcast_ref::<gdk::EventVisibility>();
+        if visibility.is_some_and(|event| event.state() == gdk::VisibilityState::Unobscured) {
+            window.queue_draw();
+        }
+        glib::Propagation::Proceed
+    });
+}
+
 /// Trên GTK phím tắt được bắt ở cấp cửa sổ (xem [`Container::attach`]).
 pub fn watch_accelerators(
     _webview: &WebView,
@@ -117,7 +134,11 @@ fn chord_from_event(event: &gdk::EventKey) -> Option<KeyChord> {
         k::plus | k::equal | k::KP_Add => Key::Char('='),
         k::minus | k::underscore | k::KP_Subtract => Key::Char('-'),
         k::KP_0 => Key::Char('0'),
-        _ => match keyval.name()?.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()) {
+        _ => match keyval
+            .name()?
+            .strip_prefix('F')
+            .and_then(|n| n.parse::<u8>().ok())
+        {
             Some(number) => Key::Function(number),
             None => Key::Char(keyval.to_unicode()?.to_ascii_uppercase()),
         },
@@ -152,7 +173,9 @@ pub fn stop(webview: &WebView) -> Result<(), EngineError> {
 }
 
 pub fn user_agent(webview: &WebView) -> Option<String> {
-    WebViewExt::settings(&webview.webview())?.user_agent().map(Into::into)
+    WebViewExt::settings(&webview.webview())?
+        .user_agent()
+        .map(Into::into)
 }
 
 type ViewRegistry = Rc<RefCell<HashMap<ViewId, webkit2gtk::WebView>>>;
@@ -191,7 +214,12 @@ impl EngineState {
         }
         if let Some(context) = view.context() {
             disconnect_download_handlers(&context);
-            hook_downloads(&context, self.views.clone(), downloads.clone(), sink.clone());
+            hook_downloads(
+                &context,
+                self.views.clone(),
+                downloads.clone(),
+                sink.clone(),
+            );
         }
         observe(id, &view, sink);
         self.views.borrow_mut().insert(id, view);
@@ -244,12 +272,18 @@ fn observe(id: ViewId, view: &webkit2gtk::WebView, sink: &EventSink) {
     // Trả về `false` để WebKit vẫn tự mở rộng phần tử ra toàn trang.
     let on_enter = sink.clone();
     view.connect_enter_fullscreen(move |_| {
-        on_enter(EngineEvent::FullscreenChanged { view: id, fullscreen: true });
+        on_enter(EngineEvent::FullscreenChanged {
+            view: id,
+            fullscreen: true,
+        });
         false
     });
     let on_leave = sink.clone();
     view.connect_leave_fullscreen(move |_| {
-        on_leave(EngineEvent::FullscreenChanged { view: id, fullscreen: false });
+        on_leave(EngineEvent::FullscreenChanged {
+            view: id,
+            fullscreen: false,
+        });
         false
     });
 
@@ -298,7 +332,9 @@ impl InstalledScripts {
         manager.connect_script_message_received(
             Some(EXTENSION_MESSAGE_HANDLER),
             move |_, message| {
-                let Some(text) = message.js_value().map(|value| value.to_string()) else { return };
+                let Some(text) = message.js_value().map(|value| value.to_string()) else {
+                    return;
+                };
                 if let Some((world, body)) = text.split_once('\n') {
                     sink(EngineEvent::UserScriptMessage {
                         world: world.to_owned(),
@@ -307,7 +343,11 @@ impl InstalledScripts {
                 }
             },
         );
-        Self { manager, scripts: Vec::new(), worlds: BTreeSet::new() }
+        Self {
+            manager,
+            scripts: Vec::new(),
+            worlds: BTreeSet::new(),
+        }
     }
 
     fn replace(&mut self, scripts: &[UserScript]) {
@@ -320,7 +360,8 @@ impl InstalledScripts {
                 .unregister_script_message_handler_in_world(EXTENSION_MESSAGE_HANDLER, world);
         }
         for world in worlds.difference(&self.worlds) {
-            self.manager.register_script_message_handler_in_world(EXTENSION_MESSAGE_HANDLER, world);
+            self.manager
+                .register_script_message_handler_in_world(EXTENSION_MESSAGE_HANDLER, world);
         }
         self.worlds = worlds;
         for script in scripts {
@@ -357,10 +398,8 @@ fn disconnect_download_handlers(context: &webkit2gtk::WebContext) {
     // SAFETY: `context` còn sống, tên tín hiệu là chuỗi C hợp lệ, và việc gỡ một trình xử lý
     // chỉ hủy closure mà wry đã giao cho GObject sở hữu.
     unsafe {
-        let signal = gobject_ffi::g_signal_lookup(
-            c"download-started".as_ptr(),
-            context.type_().into_glib(),
-        );
+        let signal =
+            gobject_ffi::g_signal_lookup(c"download-started".as_ptr(), context.type_().into_glib());
         gobject_ffi::g_signal_handlers_disconnect_matched(
             context.as_ptr().cast(),
             gobject_ffi::G_SIGNAL_MATCH_ID,
@@ -400,7 +439,9 @@ fn hook_downloads(
             match policy(&request) {
                 DownloadDecision::TakeOver => download.cancel(),
                 DownloadDecision::Native(path) => {
-                    let Ok(destination) = Url::from_file_path(&path) else { return false };
+                    let Ok(destination) = Url::from_file_path(&path) else {
+                        return false;
+                    };
                     download.set_destination(destination.as_str());
                     report_native_download(download, request.url, path, sink.clone());
                 }
@@ -496,7 +537,10 @@ impl FilterStore {
             return Ok(store.0);
         }
         fs::create_dir_all(&self.directory).map_err(|error| {
-            EngineError::Backend(format!("không tạo được {}: {error}", self.directory.display()))
+            EngineError::Backend(format!(
+                "không tạo được {}: {error}",
+                self.directory.display()
+            ))
         })?;
         let path = self.directory.to_string_lossy();
         // SAFETY: `path` sống tới hết lời gọi; hàm trả về một GObject mới thuộc về ta.
@@ -547,6 +591,23 @@ impl FilterStore {
         *self.current.borrow_mut() = filter;
         release_free_memory();
         (self.sink)(EngineEvent::ContentBlockerReady);
+    }
+
+    /// Mỗi bản biên dịch chiếm vài chục MB đĩa, chỉ giữ bản đang dùng.
+    fn remove_outdated(&self, identifier: &str) {
+        let Ok(entries) = fs::read_dir(&self.directory) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let is_outdated = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(COMPILED_FILTER_PREFIX))
+                .is_some_and(|known| known != identifier);
+            if is_outdated && let Err(error) = fs::remove_file(entry.path()) {
+                tracing::warn!(%error, "không xóa được bộ lọc cũ");
+            }
+        }
     }
 }
 
@@ -625,8 +686,9 @@ unsafe extern "C" fn on_saved(
     let pending = unsafe { Box::from_raw(data.cast::<PendingFilter>()) };
     let mut error = ptr::null_mut();
     // SAFETY: `source` và `result` do chính lời gọi `save` cung cấp.
-    let filter =
-        unsafe { ffi::webkit_user_content_filter_store_save_finish(source.cast(), result, &mut error) };
+    let filter = unsafe {
+        ffi::webkit_user_content_filter_store_save_finish(source.cast(), result, &mut error)
+    };
     if filter.is_null() {
         // SAFETY: khi thất bại, `error` là một GError hợp lệ và thuộc về ta.
         let error: glib::Error = unsafe { from_glib_full(error) };
@@ -640,6 +702,9 @@ fn finish(pending: &PendingFilter, filter: FilterPtr) {
     // Bỏ qua kết quả đến muộn nếu người dùng đã đổi bộ lọc trong lúc chờ.
     if pending.owner.generation.get() == pending.generation {
         pending.owner.apply(Some(filter));
+        pending
+            .owner
+            .remove_outdated(&pending.identifier.to_string_lossy());
     }
 }
 
@@ -657,7 +722,10 @@ struct ProcessMap {
 impl ProcessMap {
     fn unassigned(&self) -> Vec<u32> {
         let taken: BTreeSet<u32> = self.by_view.values().copied().collect();
-        web_processes().into_iter().filter(|pid| !taken.contains(pid)).collect()
+        web_processes()
+            .into_iter()
+            .filter(|pid| !taken.contains(pid))
+            .collect()
     }
 
     fn assign_new_process(&mut self, view: ViewId) {
@@ -670,7 +738,9 @@ impl ProcessMap {
     fn refresh(&mut self, views: impl Iterator<Item = ViewId>) {
         let alive: BTreeSet<u32> = web_processes().into_iter().collect();
         self.by_view.retain(|_, pid| alive.contains(pid));
-        let orphans: Vec<ViewId> = views.filter(|view| !self.by_view.contains_key(view)).collect();
+        let orphans: Vec<ViewId> = views
+            .filter(|view| !self.by_view.contains_key(view))
+            .collect();
         let candidates = self.unassigned();
         // Thanh công cụ cũng có một tiến trình riêng: nó luôn là PID nhỏ nhất chưa gán.
         if let ([view], [_, pid]) = (orphans.as_slice(), candidates.as_slice()) {
@@ -692,9 +762,13 @@ fn web_processes() -> Vec<u32> {
 }
 
 fn is_web_process_of(pid: u32, parent: u32) -> bool {
-    let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+    let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
     // Định dạng: `pid (comm) state ppid ...`; comm có thể chứa dấu ngoặc nên tìm từ cuối.
-    let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else { return false };
+    let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else {
+        return false;
+    };
     let mut fields = stat[close + 1..].split_whitespace();
     let state = fields.next();
     stat[open + 1..close].starts_with("WebKitWebProces")

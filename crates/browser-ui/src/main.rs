@@ -44,7 +44,10 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let filter = EnvFilter::try_from_env("OXIDE_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
-    tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
 
     let root = ProfilePaths::default_root()?;
     let profile = if options.incognito {
@@ -76,11 +79,20 @@ fn run(profile: Profile, options: &Options) -> anyhow::Result<()> {
     MenuEvent::set_event_handler(Some(Arc::new({
         let proxy = Mutex::new(proxy.clone());
         move |event: MenuEvent| {
-            let proxy = proxy.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let proxy = proxy
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let _ = proxy.send_event(UserEvent::Menu(event.id));
         }
     })));
-    let app = App::new(&event_loop, proxy, profile, runtime()?, options.engine, &options.urls)?;
+    let app = App::new(
+        &event_loop,
+        proxy,
+        profile,
+        runtime()?,
+        options.engine,
+        &options.urls,
+    )?;
     let mut app = Some(app);
 
     event_loop.run(move |event, _, control_flow| {
@@ -104,14 +116,12 @@ fn run(profile: Profile, options: &Options) -> anyhow::Result<()> {
                 WindowEvent::Focused(true) => running.focused(),
                 _ => {}
             },
-            Event::MainEventsCleared => {
-                if !running.settle() {
-                    running.shut_down();
-                    // `run` không bao giờ trả về nên phải hủy ở đây: WebView được đóng tử tế
-                    // và thư mục tạm của cửa sổ ẩn danh được xóa.
-                    app = None;
-                    *control_flow = ControlFlow::Exit;
-                }
+            Event::MainEventsCleared if !running.settle() => {
+                running.shut_down();
+                // `run` không bao giờ trả về nên phải hủy ở đây: WebView được đóng tử tế và
+                // thư mục tạm của cửa sổ ẩn danh được xóa.
+                app = None;
+                *control_flow = ControlFlow::Exit;
             }
             _ => {}
         }

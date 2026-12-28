@@ -93,7 +93,8 @@ impl WebEngineTrait for WryEngine {
             platform::configure_downloads(builder, id, &self.downloads, sink)
         })?;
 
-        self.platform.attach(id, &webview, sink, &self.downloads, &self.user_scripts)?;
+        self.platform
+            .attach(id, &webview, sink, &self.downloads, &self.user_scripts)?;
         if options.zoom != 1.0 {
             webview.zoom(options.zoom)?;
         }
@@ -106,7 +107,10 @@ impl WebEngineTrait for WryEngine {
     }
 
     fn destroy_view(&mut self, view: ViewId) -> Result<(), EngineError> {
-        let webview = self.views.remove(&view).ok_or(EngineError::UnknownView(view))?;
+        let webview = self
+            .views
+            .remove(&view)
+            .ok_or(EngineError::UnknownView(view))?;
         self.platform.detach(view);
         drop(webview);
         Ok(())
@@ -118,7 +122,11 @@ impl WebEngineTrait for WryEngine {
 
     fn reload(&mut self, view: ViewId, bypass_cache: bool) -> Result<(), EngineError> {
         let webview = self.view(view)?;
-        if bypass_cache { platform::reload_bypass_cache(webview) } else { Ok(webview.reload()?) }
+        if bypass_cache {
+            platform::reload_bypass_cache(webview)
+        } else {
+            Ok(webview.reload()?)
+        }
     }
 
     fn stop(&mut self, view: ViewId) -> Result<(), EngineError> {
@@ -136,7 +144,10 @@ impl WebEngineTrait for WryEngine {
     fn navigation_state(&self, view: ViewId) -> Result<NavigationState, EngineError> {
         let webview = self.view(view)?;
         Ok(NavigationState {
-            url: webview.url().ok().filter(|url| !url.is_empty() && url != "about:blank"),
+            url: webview
+                .url()
+                .ok()
+                .filter(|url| !url.is_empty() && url != "about:blank"),
             can_go_back: webview.can_go_back()?,
             can_go_forward: webview.can_go_forward()?,
         })
@@ -144,23 +155,25 @@ impl WebEngineTrait for WryEngine {
 
     fn request_favicon(&mut self, view: ViewId) -> Result<(), EngineError> {
         let sink = self.sink.clone();
-        self.view(view)?.evaluate_script_with_callback(scripts::FAVICON, move |result| {
-            if let Some(url) = scripts::decode_favicon(&result) {
-                sink(EngineEvent::FaviconChanged { view, url });
-            }
-        })?;
+        self.view(view)?
+            .evaluate_script_with_callback(scripts::FAVICON, move |result| {
+                if let Some(url) = scripts::decode_favicon(&result) {
+                    sink(EngineEvent::FaviconChanged { view, url });
+                }
+            })?;
         Ok(())
     }
 
     fn capture_page_state(&mut self, view: ViewId) -> Result<(), EngineError> {
         let sink = self.sink.clone();
-        self.view(view)?.evaluate_script_with_callback(scripts::PAGE_STATE, move |result| {
-            let state = scripts::decode_string(&result)
-                .and_then(|json| serde_json::from_str::<PageState>(&json).ok());
-            if let Some(state) = state {
-                sink(EngineEvent::PageStateCaptured { view, state });
-            }
-        })?;
+        self.view(view)?
+            .evaluate_script_with_callback(scripts::PAGE_STATE, move |result| {
+                let state = scripts::decode_string(&result)
+                    .and_then(|json| serde_json::from_str::<PageState>(&json).ok());
+                if let Some(state) = state {
+                    sink(EngineEvent::PageStateCaptured { view, state });
+                }
+            })?;
         Ok(())
     }
 
@@ -186,7 +199,11 @@ impl WebEngineTrait for WryEngine {
 
     fn toggle_devtools(&mut self, view: ViewId) -> Result<(), EngineError> {
         let webview = self.view(view)?;
-        if webview.is_devtools_open() { webview.close_devtools() } else { webview.open_devtools() }
+        if webview.is_devtools_open() {
+            webview.close_devtools()
+        } else {
+            webview.open_devtools()
+        }
         Ok(())
     }
 

@@ -34,7 +34,11 @@ impl Store {
             .connection
             .prepare_cached("SELECT name, keyword, url_template FROM search_engines ORDER BY id")?;
         let rows = statement.query_map([], |row| {
-            Ok(SearchEngine { name: row.get(0)?, keyword: row.get(1)?, url_template: row.get(2)? })
+            Ok(SearchEngine {
+                name: row.get(0)?,
+                keyword: row.get(1)?,
+                url_template: row.get(2)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

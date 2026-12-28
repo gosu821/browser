@@ -7,8 +7,9 @@ use super::{Browser, Result};
 use crate::{CoreEvent, Disposition, Effect, Location, TabId};
 
 /// Các mức phóng to của Chrome.
-const ZOOM_LEVELS: [f64; 16] =
-    [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 5.0];
+const ZOOM_LEVELS: [f64; 16] = [
+    0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 5.0,
+];
 
 fn without_fragment(url: &str) -> &str {
     url.split('#').next().unwrap_or(url)
@@ -30,7 +31,9 @@ impl Browser {
     }
 
     pub(super) fn navigate_input(&mut self, input: &str) -> Result {
-        let Some(location) = self.search.destination(input) else { return Ok(()) };
+        let Some(location) = self.search.destination(input) else {
+            return Ok(());
+        };
         self.go_to(location)?;
         if let Some(tab) = self.tabs.active_mut() {
             tab.was_typed = true;
@@ -78,9 +81,13 @@ impl Browser {
     }
 
     pub(super) fn reload(&mut self, tab: Option<TabId>, bypass_cache: bool) -> Result {
-        let Some(id) = tab.or(self.tabs.active_id()) else { return Ok(()) };
+        let Some(id) = tab.or(self.tabs.active_id()) else {
+            return Ok(());
+        };
         let is_active = self.tabs.active_id() == Some(id);
-        let Some(tab) = self.tabs.get_mut(id) else { return Ok(()) };
+        let Some(tab) = self.tabs.get_mut(id) else {
+            return Ok(());
+        };
         tab.blocked_requests = 0;
         match tab.view {
             Some(view) => Ok(self.engine.reload(view, bypass_cache)?),
@@ -94,11 +101,18 @@ impl Browser {
     }
 
     pub(super) fn step_zoom(&mut self, direction: i32) -> Result {
-        let Some(current) = self.tabs.active().map(|tab| tab.zoom) else { return Ok(()) };
+        let Some(current) = self.tabs.active().map(|tab| tab.zoom) else {
+            return Ok(());
+        };
         let next = if direction > 0 {
-            ZOOM_LEVELS.into_iter().find(|level| *level > current + 0.005)
+            ZOOM_LEVELS
+                .into_iter()
+                .find(|level| *level > current + 0.005)
         } else {
-            ZOOM_LEVELS.into_iter().rev().find(|level| *level < current - 0.005)
+            ZOOM_LEVELS
+                .into_iter()
+                .rev()
+                .find(|level| *level < current - 0.005)
         };
         next.map_or(Ok(()), |level| self.set_zoom(level))
     }
@@ -119,10 +133,15 @@ impl Browser {
     }
 
     pub(super) fn load_finished(&mut self, view: ViewId) -> Result {
-        let Some(tab) = self.tabs.by_view_mut(view) else { return Ok(()) };
+        let Some(tab) = self.tabs.by_view_mut(view) else {
+            return Ok(());
+        };
         tab.loading = false;
         let restore = tab.restore.take();
-        if let Some(script) = restore.as_ref().and_then(memory_guard::restore_scroll_script) {
+        if let Some(script) = restore
+            .as_ref()
+            .and_then(memory_guard::restore_scroll_script)
+        {
             self.engine.run_script(view, &script)?;
         }
         self.engine.request_favicon(view)?;
@@ -145,34 +164,48 @@ impl Browser {
 
     /// Đọc lại URL và khả năng tiến/lùi từ nhân hiển thị.
     fn sync_navigation(&mut self, view: ViewId) -> Result {
+        // Sự kiện có thể tới muộn, khi view đã bị hủy do ngủ đông hoặc trang sập.
+        let Some(tab) = self.tabs.by_view_mut(view) else {
+            return Ok(());
+        };
         let state = self.engine.navigation_state(view)?;
-        if let Some(tab) = self.tabs.by_view_mut(view) {
-            tab.can_go_back = state.can_go_back;
-            tab.can_go_forward = state.can_go_forward;
-            if let Some(url) = state.url {
-                tab.location = Location::Web(url);
-            }
+        tab.can_go_back = state.can_go_back;
+        tab.can_go_forward = state.can_go_forward;
+        if let Some(url) = state.url {
+            tab.location = Location::Web(url);
         }
         Ok(())
     }
 
     fn record_visit(&mut self, view: ViewId) -> Result {
-        let Some(tab) = self.tabs.by_view_mut(view) else { return Ok(()) };
-        let Some(url) = tab.location.web_url().filter(|url| is_web(url)) else { return Ok(()) };
+        let Some(tab) = self.tabs.by_view_mut(view) else {
+            return Ok(());
+        };
+        let Some(url) = tab.location.web_url().filter(|url| is_web(url)) else {
+            return Ok(());
+        };
         let url = without_fragment(url).to_owned();
         if tab.recorded_url.as_ref() == Some(&url) {
             return Ok(());
         }
         let typed = std::mem::take(&mut tab.was_typed);
-        let title = if tab.title.contains("://") { String::new() } else { tab.title.clone() };
-        self.profile.store.record_visit(&url, &title, now_ms(), typed)?;
+        let title = if tab.title.contains("://") {
+            String::new()
+        } else {
+            tab.title.clone()
+        };
+        self.profile
+            .store
+            .record_visit(&url, &title, now_ms(), typed)?;
         tab.recorded_url = Some(url);
         self.revisions.history += 1;
         Ok(())
     }
 
     pub(super) fn title_changed(&mut self, view: ViewId, title: String) -> Result {
-        let Some(tab) = self.tabs.by_view_mut(view) else { return Ok(()) };
+        let Some(tab) = self.tabs.by_view_mut(view) else {
+            return Ok(());
+        };
         if title.is_empty() {
             return Ok(());
         }
@@ -197,20 +230,24 @@ impl Browser {
         let user_agent = self.engine.user_agent();
         self.spawn(async move {
             if let Some(icon) = http.fetch_icon(&icon_url, user_agent).await {
-                sink(CoreEvent::FaviconFetched { view, icon_url, page_url, icon });
+                sink(CoreEvent::FaviconFetched {
+                    view,
+                    icon_url,
+                    page_url,
+                    icon,
+                });
             }
         });
         Ok(())
     }
 
-    pub(super) fn apply_favicon(
-        &mut self,
-        view: ViewId,
-        page_url: &str,
-        icon: Arc<str>,
-    ) -> Result {
+    pub(super) fn apply_favicon(&mut self, view: ViewId, page_url: &str, icon: Arc<str>) -> Result {
         self.profile.store.save_site_favicon(page_url, &icon)?;
-        if self.bookmarks_bar.iter().any(|bookmark| bookmark.url.as_deref() == Some(page_url)) {
+        if self
+            .bookmarks_bar
+            .iter()
+            .any(|bookmark| bookmark.url.as_deref() == Some(page_url))
+        {
             self.reload_bookmarks_bar()?;
         }
         // Người dùng có thể đã sang trang khác trong lúc chờ biểu tượng.
@@ -223,22 +260,30 @@ impl Browser {
     }
 
     pub(super) fn stored_favicon(&self, location: &Location) -> Option<Arc<str>> {
-        self.profile.store.favicon(location.web_url()?).ok()?.map(Into::into)
+        self.profile
+            .store
+            .favicon(location.web_url()?)
+            .ok()?
+            .map(Into::into)
     }
 
     /// Tiến trình của trang đã chết: giao diện sẽ vẽ trang báo lỗi thay cho nó.
     pub(super) fn process_gone(&mut self, view: ViewId) -> Result {
-        let Some(tab) = self.tabs.by_view_mut(view) else { return Ok(()) };
+        let Some(tab) = self.tabs.by_view_mut(view) else {
+            return Ok(());
+        };
         tab.detach_view();
         tab.crashed = true;
         if std::mem::take(&mut self.page_fullscreen) {
-            self.effects.push(Effect::SetFullscreen(self.window_fullscreen));
+            self.effects
+                .push(Effect::SetFullscreen(self.window_fullscreen));
         }
         Ok(self.engine.destroy_view(view)?)
     }
 
     /// Mở mọi liên kết trong một thư mục dấu trang ở các tab nền.
     pub(super) fn open_all(&mut self, urls: impl IntoIterator<Item = String>) -> Result {
-        urls.into_iter().try_for_each(|url| self.open_url(&url, Disposition::BackgroundTab))
+        urls.into_iter()
+            .try_for_each(|url| self.open_url(&url, Disposition::BackgroundTab))
     }
 }

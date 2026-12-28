@@ -30,7 +30,10 @@ const STATES: [(DownloadState, &str); 5] = [
 
 impl ToSql for DownloadState {
     fn to_sql(&self, target: Assign<'_>) -> rusqlite::Result<()> {
-        let name = STATES.iter().find(|(state, _)| state == self).map_or("failed", |(_, name)| name);
+        let name = STATES
+            .iter()
+            .find(|(state, _)| state == self)
+            .map_or("failed", |(_, name)| name);
         name.to_sql(target)
     }
 }
@@ -107,7 +110,8 @@ impl Store {
 
     /// Xóa khỏi danh sách; không đụng tới tệp trên đĩa.
     pub fn remove_download(&self, id: DownloadId) -> Result<()> {
-        self.connection.execute("DELETE FROM downloads WHERE id = ?1", [id.0])?;
+        self.connection
+            .execute("DELETE FROM downloads WHERE id = ?1", [id.0])?;
         Ok(())
     }
 
@@ -128,7 +132,9 @@ mod tests {
     #[test]
     fn interrupted_downloads_become_paused() {
         let store = Store::open_in_memory().unwrap();
-        let id = store.add_download("https://a.vn/f.zip", "/tmp/f.zip", 1).unwrap();
+        let id = store
+            .add_download("https://a.vn/f.zip", "/tmp/f.zip", 1)
+            .unwrap();
         store.pause_interrupted_downloads().unwrap();
         let record = &store.downloads().unwrap()[0];
         assert_eq!((record.id, record.state), (id, DownloadState::Paused));

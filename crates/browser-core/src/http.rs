@@ -21,7 +21,10 @@ pub struct Http {
 impl Http {
     pub fn new() -> Result<Self, CoreError> {
         // Đã có provider khác được cài thì dùng luôn cái đó.
-        #[expect(deprecated, reason = "aws-lc có thuật toán hậu lượng tử nhưng cần CMake và NASM")]
+        #[expect(
+            deprecated,
+            reason = "aws-lc có thuật toán hậu lượng tử nhưng cần CMake và NASM"
+        )]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(20))
@@ -32,9 +35,16 @@ impl Http {
     }
 
     pub async fn fetch_text(&self, url: &str) -> Result<String, CoreError> {
-        let response =
-            self.client.get(url).timeout(SMALL_FILE_TIMEOUT).send().await?.error_for_status()?;
-        let bytes = read_limited(response, MAX_LIST_BYTES).await?.unwrap_or_default();
+        let response = self
+            .client
+            .get(url)
+            .timeout(SMALL_FILE_TIMEOUT)
+            .send()
+            .await?
+            .error_for_status()?;
+        let bytes = read_limited(response, MAX_LIST_BYTES)
+            .await?
+            .unwrap_or_default();
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
@@ -78,7 +88,21 @@ fn image_type(bytes: &[u8], declared: &str) -> Option<&'static str> {
         [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
         [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
         [0, 0, 1, 0, ..] => Some("image/x-icon"),
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
         _ if declared == "image/svg+xml" => Some("image/svg+xml"),
         _ => None,
     }
@@ -91,7 +115,10 @@ mod tests {
     #[test]
     fn icons_are_recognised_by_content() {
         assert_eq!(image_type(b"\x89PNG\r\n", "text/plain"), Some("image/png"));
-        assert_eq!(image_type(b"<svg/>", "image/svg+xml"), Some("image/svg+xml"));
+        assert_eq!(
+            image_type(b"<svg/>", "image/svg+xml"),
+            Some("image/svg+xml")
+        );
         assert_eq!(image_type(b"<!doctype html>", "image/png"), None);
     }
 }

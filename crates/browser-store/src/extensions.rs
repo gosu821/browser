@@ -27,8 +27,10 @@ const SUPPORT: [(ExtensionSupport, &str); 3] = [
 
 impl ToSql for ExtensionSupport {
     fn to_sql(&self, target: Assign<'_>) -> rusqlite::Result<()> {
-        let name =
-            SUPPORT.iter().find(|(s, _)| s == self).map_or("unsupported", |(_, name)| name);
+        let name = SUPPORT
+            .iter()
+            .find(|(s, _)| s == self)
+            .map_or("unsupported", |(_, name)| name);
         name.to_sql(target)
     }
 }
@@ -110,21 +112,35 @@ impl Store {
         })?;
         rows.map(|row| {
             let (extension, limitations) = row?;
-            Ok(ExtensionRecord { limitations: serde_json::from_str(&limitations)?, ..extension })
+            Ok(ExtensionRecord {
+                limitations: serde_json::from_str(&limitations)?,
+                ..extension
+            })
         })
         .collect()
     }
 
     pub fn set_extension_enabled(&self, id: &str, enabled: bool) -> Result<()> {
-        let changed = self
-            .connection
-            .execute("UPDATE extensions SET enabled = ?2 WHERE id = ?1", params![id, enabled])?;
-        if changed == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+        let changed = self.connection.execute(
+            "UPDATE extensions SET enabled = ?2 WHERE id = ?1",
+            params![id, enabled],
+        )?;
+        if changed == 0 {
+            Err(StoreError::NotFound)
+        } else {
+            Ok(())
+        }
     }
 
     pub fn remove_extension(&self, id: &str) -> Result<()> {
-        let removed = self.connection.execute("DELETE FROM extensions WHERE id = ?1", [id])?;
-        if removed == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+        let removed = self
+            .connection
+            .execute("DELETE FROM extensions WHERE id = ?1", [id])?;
+        if removed == 0 {
+            Err(StoreError::NotFound)
+        } else {
+            Ok(())
+        }
     }
 
     /// Nội dung `chrome.storage.<area>` của một tiện ích.
@@ -142,7 +158,13 @@ impl Store {
         .collect()
     }
 
-    pub fn set_extension_value(&self, id: &str, area: &str, key: &str, value: &Value) -> Result<()> {
+    pub fn set_extension_value(
+        &self,
+        id: &str,
+        area: &str,
+        key: &str,
+        value: &Value,
+    ) -> Result<()> {
         self.connection.execute(
             "INSERT INTO extension_storage (extension_id, area, key, value) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (extension_id, area, key) DO UPDATE SET value = excluded.value",
@@ -189,7 +211,9 @@ mod tests {
             limitations: vec!["service worker".into()],
         };
         store.save_extension(&extension).unwrap();
-        store.set_extension_value("abc", "local", "k", &json!({"a": 1})).unwrap();
+        store
+            .set_extension_value("abc", "local", "k", &json!({"a": 1}))
+            .unwrap();
         store.set_extension_enabled("abc", false).unwrap();
         extension.version = "2.0".into();
         store.save_extension(&extension).unwrap();
@@ -197,7 +221,10 @@ mod tests {
         let saved = &store.extensions().unwrap()[0];
         assert_eq!((saved.version.as_str(), saved.enabled), ("2.0", false));
         assert_eq!(saved.limitations, ["service worker"]);
-        assert_eq!(store.extension_storage("abc", "local").unwrap()["k"], json!({"a": 1}));
+        assert_eq!(
+            store.extension_storage("abc", "local").unwrap()["k"],
+            json!({"a": 1})
+        );
         store.remove_extension("abc").unwrap();
         assert!(store.extension_storage("abc", "local").unwrap().is_empty());
     }
