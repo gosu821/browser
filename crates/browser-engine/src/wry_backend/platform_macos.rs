@@ -1,0 +1,327 @@
+//! Phần chỉ có trên macOS: WKWebView.
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeSet, HashMap},
+    path::Path,
+    rc::Rc,
+};
+
+use block2::RcBlock;
+use objc2::{
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    rc::Retained, runtime::NSObjectProtocol, runtime::ProtocolObject, sel,
+};
+use objc2_foundation::{NSError, NSObject, NSString};
+use objc2_web_kit::{
+    WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKScriptMessage,
+    WKScriptMessageHandler, WKUserContentController, WKUserScript, WKUserScriptInjectionTime,
+    WKWebViewConfiguration, WKWebsiteDataStore,
+};
+use tao::{platform::macos::WindowExtMacOS, window::Window};
+use wry::{
+    WebView, WebViewBuilder, WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtMacOS,
+};
+
+use super::HostOptions;
+use crate::{
+    AcceleratorHandler, ContentBlocker, DownloadDecision, DownloadPolicy, DownloadRequest,
+    EngineError, EngineEvent, EventSink, RunAt, UserScript, ViewId,
+};
+
+const EXTENSION_MESSAGE_HANDLER: &str = "oxideExtension";
+
+fn main_thread() -> Result<MainThreadMarker, EngineError> {
+    MainThreadMarker::new()
+        .ok_or_else(|| EngineError::Backend("WKWebView chỉ dùng được trên luồng chính".into()))
+}
+
+pub struct Container {
+    /// Kho dữ liệu chỉ nằm trong RAM, dùng chung cho mọi tab ẩn danh.
+    private_store: Option<Retained<WKWebsiteDataStore>>,
+}
+
+impl Container {
+    pub fn attach(_window: &Window, options: &HostOptions) -> Result<Self, EngineError> {
+        let private_store = if options.incognito {
+            // SAFETY: đang ở luồng chính, đã được `main_thread` kiểm chứng.
+            Some(unsafe { WKWebsiteDataStore::nonPersistentDataStore(main_thread()?) })
+        } else {
+            None
+        };
+        Ok(Self { private_store })
+    }
+
+    pub fn build(
+        &self,
+        window: &Window,
+        _options: &HostOptions,
+        mut builder: WebViewBuilder<'_>,
+    ) -> Result<WebView, EngineError> {
+        if let Some(store) = &self.private_store {
+            // SAFETY: đang ở luồng chính, đã được `main_thread` kiểm chứng.
+            let configuration = unsafe {
+                let configuration = WKWebViewConfiguration::new(main_thread()?);
+                configuration.setWebsiteDataStore(store);
+                configuration
+            };
+            builder = builder.with_webview_configuration(configuration);
+        }
+        Ok(builder.build_as_child(window)?)
+    }
+
+    pub fn raise(&self, window: &Window, webview: &WebView) -> Result<(), EngineError> {
+        // `addSubview:` với một view đã có sẵn sẽ chuyển nó lên trên cùng.
+        Ok(webview.reparent(window.ns_window().cast())?)
+    }
+}
+
+/// Phím tắt trên macOS đi qua thanh menu của ứng dụng, do `browser-ui` dựng.
+pub fn watch_accelerators(
+    _webview: &WebView,
+    _handler: &AcceleratorHandler,
+) -> Result<(), EngineError> {
+    Ok(())
+}
+
+pub fn configure_downloads<'a>(
+    builder: WebViewBuilder<'a>,
+    view: ViewId,
+    policy: &DownloadPolicy,
+    sink: &EventSink,
+) -> WebViewBuilder<'a> {
+    let policy = policy.clone();
+    let on_finished = sink.clone();
+    let on_gone = sink.clone();
+    builder
+        .with_download_started_handler(move |url, path| {
+            let suggested_name =
+                path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            match policy(&DownloadRequest { view: Some(view), url, suggested_name }) {
+                DownloadDecision::TakeOver => false,
+                DownloadDecision::Native(destination) => {
+                    *path = destination;
+                    true
+                }
+            }
+        })
+        .with_download_completed_handler(move |url, path, success| {
+            on_finished(EngineEvent::DownloadFinished { url, path, success });
+        })
+        .with_on_web_content_process_terminate_handler(move || {
+            on_gone(EngineEvent::ProcessGone { view });
+        })
+}
+
+pub fn reload_bypass_cache(webview: &WebView) -> Result<(), EngineError> {
+    // SAFETY: gọi trên luồng chính, nơi WebView sống.
+    unsafe { webview.webview().reloadFromOrigin() };
+    Ok(())
+}
+
+pub fn stop(webview: &WebView) -> Result<(), EngineError> {
+    // SAFETY: gọi trên luồng chính, nơi WebView sống.
+    unsafe { webview.webview().stopLoading() };
+    Ok(())
+}
+
+pub fn user_agent(webview: &WebView) -> Option<String> {
+    // SAFETY: gọi trên luồng chính, nơi WebView sống.
+    unsafe { webview.webview().customUserAgent() }
+        .map(|value| value.to_string())
+        .filter(|value| !value.is_empty())
+}
+
+#[derive(Default)]
+struct RuleState {
+    current: RefCell<Option<Retained<WKContentRuleList>>>,
+    controllers: RefCell<HashMap<ViewId, Retained<WKUserContentController>>>,
+    generation: Cell<u64>,
+}
+
+impl RuleState {
+    fn apply(&self, rules: Option<Retained<WKContentRuleList>>) {
+        for controller in self.controllers.borrow().values() {
+            // SAFETY: gọi trên luồng chính, nơi các WebView sống.
+            unsafe {
+                controller.removeAllContentRuleLists();
+                if let Some(rules) = &rules {
+                    controller.addContentRuleList(rules);
+                }
+            }
+        }
+        *self.current.borrow_mut() = rules;
+    }
+}
+
+pub struct EngineState {
+    rules: Rc<RuleState>,
+    message_handlers: HashMap<ViewId, Retained<ExtensionMessageHandler>>,
+    processes: HashMap<ViewId, u32>,
+}
+
+impl EngineState {
+    pub fn new(_web_data_dir: &Path) -> Self {
+        Self { rules: Rc::default(), message_handlers: HashMap::new(), processes: HashMap::new() }
+    }
+
+    pub fn attach(
+        &mut self,
+        id: ViewId,
+        webview: &WebView,
+        sink: &EventSink,
+        _downloads: &DownloadPolicy,
+        scripts: &[UserScript],
+    ) -> Result<(), EngineError> {
+        let controller = webview.manager();
+        if let Some(rules) = &*self.rules.current.borrow() {
+            // SAFETY: gọi trên luồng chính, nơi WebView sống.
+            unsafe { controller.addContentRuleList(rules) };
+        }
+        if !scripts.is_empty() {
+            let handler = install_user_scripts(main_thread()?, &controller, scripts, sink);
+            self.message_handlers.insert(id, handler);
+        }
+        self.rules.controllers.borrow_mut().insert(id, controller);
+        Ok(())
+    }
+
+    pub fn view_loading(&mut self, _id: ViewId) {}
+
+    pub fn detach(&mut self, id: ViewId) {
+        self.rules.controllers.borrow_mut().remove(&id);
+        self.message_handlers.remove(&id);
+        self.processes.remove(&id);
+    }
+
+    pub fn set_content_blocker(
+        &mut self,
+        blocker: Option<ContentBlocker>,
+    ) -> Result<(), EngineError> {
+        let generation = self.rules.generation.get() + 1;
+        self.rules.generation.set(generation);
+        let Some(blocker) = blocker else {
+            self.rules.apply(None);
+            return Ok(());
+        };
+        // SAFETY: đang ở luồng chính, đã được `main_thread` kiểm chứng.
+        let store = unsafe { WKContentRuleListStore::defaultStore(main_thread()?) }
+            .ok_or_else(|| EngineError::Backend("không mở được kho bộ lọc của WebKit".into()))?;
+        let rules = self.rules.clone();
+        let completion = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
+            // SAFETY: WebKit truyền con trỏ hợp lệ hoặc null; `retain` xử lý cả hai.
+            let list = unsafe { Retained::retain(list) };
+            match list {
+                Some(list) if rules.generation.get() == generation => rules.apply(Some(list)),
+                Some(_) => {}
+                None => {
+                    // SAFETY: như trên.
+                    let reason = unsafe { error.as_ref() }
+                        .map(|error| error.localizedDescription().to_string())
+                        .unwrap_or_default();
+                    tracing::error!(reason, "WebKit không biên dịch được bộ lọc quảng cáo");
+                }
+            }
+        });
+        // SAFETY: các chuỗi và block đều được WebKit giữ lại tới khi biên dịch xong.
+        unsafe {
+            store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+                Some(&NSString::from_str(&blocker.revision)),
+                Some(&NSString::from_str(&blocker.webkit_rules)),
+                Some(&completion),
+            );
+        }
+        Ok(())
+    }
+
+    pub fn process_id(&self, view: ViewId) -> Option<u32> {
+        self.processes.get(&view).copied()
+    }
+
+    pub fn refresh_process_ids(&mut self, views: &HashMap<ViewId, WebView>) {
+        self.processes =
+            views.iter().filter_map(|(id, view)| Some((*id, web_process_id(view)?))).collect();
+    }
+}
+
+/// WebKit chỉ có API nội bộ cho PID, nên phải kiểm tra nó còn tồn tại trước khi gọi.
+fn web_process_id(webview: &WebView) -> Option<u32> {
+    let view = webview.webview();
+    if !view.respondsToSelector(sel!(_webProcessIdentifier)) {
+        return None;
+    }
+    // SAFETY: đã kiểm tra selector tồn tại; nó trả về `pid_t` và không có tác dụng phụ.
+    let pid: i32 = unsafe { msg_send![&*view, _webProcessIdentifier] };
+    u32::try_from(pid).ok().filter(|pid| *pid != 0)
+}
+
+struct MessageHandlerIvars {
+    sink: EventSink,
+}
+
+define_class!(
+    // SAFETY: NSObject không đặt yêu cầu gì với lớp con, và lớp này không cài đặt Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = MessageHandlerIvars]
+    struct ExtensionMessageHandler;
+
+    unsafe impl NSObjectProtocol for ExtensionMessageHandler {}
+
+    unsafe impl WKScriptMessageHandler for ExtensionMessageHandler {
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn did_receive(&self, _controller: &WKUserContentController, message: &WKScriptMessage) {
+            // SAFETY: gọi trên luồng chính bởi WebKit.
+            let body = unsafe { message.body() };
+            let Ok(text) = body.downcast::<NSString>() else { return };
+            if let Some((world, body)) = text.to_string().split_once('\n') {
+                (self.ivars().sink)(EngineEvent::UserScriptMessage {
+                    world: world.to_owned(),
+                    body: body.to_owned(),
+                });
+            }
+        }
+    }
+);
+
+fn install_user_scripts(
+    mtm: MainThreadMarker,
+    controller: &WKUserContentController,
+    scripts: &[UserScript],
+    sink: &EventSink,
+) -> Retained<ExtensionMessageHandler> {
+    let handler =
+        ExtensionMessageHandler::alloc(mtm).set_ivars(MessageHandlerIvars { sink: sink.clone() });
+    // SAFETY: `init` của NSObject luôn thành công.
+    let handler: Retained<ExtensionMessageHandler> = unsafe { msg_send![super(handler), init] };
+
+    let worlds: BTreeSet<&str> = scripts.iter().map(|script| script.world.as_str()).collect();
+    for world in worlds {
+        // SAFETY: gọi trên luồng chính, nơi WebView sống.
+        unsafe {
+            controller.addScriptMessageHandler_contentWorld_name(
+                ProtocolObject::from_ref(&*handler),
+                &WKContentWorld::worldWithName(&NSString::from_str(world), mtm),
+                &NSString::from_str(EXTENSION_MESSAGE_HANDLER),
+            );
+        }
+    }
+    for script in scripts {
+        // SAFETY: gọi trên luồng chính, nơi WebView sống.
+        unsafe {
+            let user_script =
+                WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+                    WKUserScript::alloc(mtm),
+                    &NSString::from_str(&script.source),
+                    match script.run_at {
+                        RunAt::DocumentStart => WKUserScriptInjectionTime::AtDocumentStart,
+                        RunAt::DocumentEnd => WKUserScriptInjectionTime::AtDocumentEnd,
+                    },
+                    !script.all_frames,
+                    &WKContentWorld::worldWithName(&NSString::from_str(&script.world), mtm),
+                );
+            controller.addUserScript(&user_script);
+        }
+    }
+    handler
+}

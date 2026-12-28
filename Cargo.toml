@@ -1,0 +1,67 @@
+[workspace]
+resolver = "3"
+members = ["crates/browser-engine", "crates/browser-store", "crates/chrome-migrator", "crates/extension-bridge"]
+
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[workspace.dependencies]
+browser-core = { path = "crates/browser-core" }
+browser-engine = { path = "crates/browser-engine" }
+chrome-migrator = { path = "crates/chrome-migrator" }
+extension-bridge = { path = "crates/extension-bridge" }
+browser-store = { path = "crates/browser-store" }
+
+aes = "0.9"
+aes-gcm = "0.11"
+anyhow = "1"
+base64 = "0.23"
+cbc = { version = "0.2", features = ["alloc"] }
+csv = "1"
+directories = "6"
+keyring = "4"
+muda = { version = "0.22", default-features = false }
+pbkdf2 = "0.13"
+psl = "2"
+ring = "0.17"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.11"
+sha2 = "0.11"
+tao = "0.38"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+zeroize = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+wry = { version = "0.58", features = ["devtools"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+# Dependencies được tối ưu ngay cả khi `cargo run` ở chế độ debug: giao diện mượt mà,
+# còn mã của workspace vẫn biên dịch nhanh.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

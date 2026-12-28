@@ -1,0 +1,90 @@
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+use tao::window::Window;
+use wry::{
+    Rect, WebContext, WebView, WebViewBuilder,
+    dpi::{LogicalPosition, LogicalSize},
+};
+
+use super::platform;
+use crate::{AcceleratorHandler, Bounds, EngineError};
+
+pub struct HostOptions {
+    pub web_data_dir: PathBuf,
+    /// Thư mục chứa tiện ích đã giải nén, mỗi tiện ích một thư mục con.
+    /// Chỉ WebView2 nạp trực tiếp được.
+    pub extensions_dir: Option<PathBuf>,
+    pub incognito: bool,
+    pub accelerators: AcceleratorHandler,
+}
+
+/// Cửa sổ native cùng mọi thứ các WebView bên trong nó dùng chung.
+///
+/// Thanh công cụ và các tab chia sẻ một [`WebContext`], nhờ vậy chỉ có một bộ tiến trình
+/// nền (mạng, GPU, cache) cho cả trình duyệt.
+pub struct WebViewHost {
+    window: Rc<Window>,
+    container: platform::Container,
+    context: RefCell<WebContext>,
+    options: HostOptions,
+}
+
+impl WebViewHost {
+    pub fn new(window: Rc<Window>, options: HostOptions) -> Result<Self, EngineError> {
+        let container = platform::Container::attach(&window, &options)?;
+        let context = RefCell::new(WebContext::new(Some(options.web_data_dir.clone())));
+        Ok(Self { window, container, context, options })
+    }
+
+    pub fn window(&self) -> &Window {
+        &self.window
+    }
+
+    pub fn web_data_dir(&self) -> &Path {
+        &self.options.web_data_dir
+    }
+
+    pub fn loads_extensions(&self) -> bool {
+        cfg!(windows) && self.options.extensions_dir.is_some()
+    }
+
+    /// Tạo một WebView con của cửa sổ, đã gắn sẵn bộ bắt phím tắt.
+    pub fn build(
+        &self,
+        configure: impl for<'a> FnOnce(WebViewBuilder<'a>) -> WebViewBuilder<'a>,
+    ) -> Result<WebView, EngineError> {
+        let mut context = self.context.borrow_mut();
+        let builder = configure(WebViewBuilder::new_with_web_context(&mut context));
+        let webview = self.container.build(&self.window, &self.options, builder)?;
+        platform::watch_accelerators(&webview, &self.options.accelerators)?;
+        Ok(webview)
+    }
+
+    /// Đưa WebView lên trên các WebView khác cùng cửa sổ.
+    pub fn raise(&self, webview: &WebView) -> Result<(), EngineError> {
+        self.container.raise(&self.window, webview)
+    }
+
+    /// Ghi cookie vào kho dùng chung thông qua một WebView bất kỳ của cửa sổ.
+    pub fn import_cookie(
+        &self,
+        webview: &WebView,
+        cookie: &crate::EngineCookie,
+    ) -> Result<(), EngineError> {
+        Ok(webview.set_cookie(&super::cookies::to_wry(cookie))?)
+    }
+}
+
+impl From<Bounds> for Rect {
+    fn from(bounds: Bounds) -> Self {
+        // WebView kích thước 0 gây lỗi X11 và khiến WebView2 ngừng vẽ.
+        Rect {
+            position: LogicalPosition::new(bounds.x, bounds.y).into(),
+            size: LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)).into(),
+        }
+    }
+}

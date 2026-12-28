@@ -1,0 +1,606 @@
+//! Phần chỉ có trên Linux: GTK 3 + WebKitGTK.
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeSet, HashMap},
+    ffi::CString,
+    fs,
+    path::{Path, PathBuf},
+    ptr,
+    rc::Rc,
+};
+
+use gtk::{
+    gdk,
+    gio::ffi as gio_ffi,
+    glib::{self, translate::*},
+    prelude::*,
+};
+use tao::{platform::unix::WindowExtUnix, window::Window};
+use url::Url;
+use webkit2gtk::{
+    CacheModel, DownloadExt, NavigationPolicyDecision, NavigationPolicyDecisionExt, NavigationType,
+    PolicyDecisionExt, PolicyDecisionType, SettingsExt, URIRequestExt, UserContentInjectedFrames,
+    UserContentManager, UserContentManagerExt, UserScript as WebKitUserScript,
+    UserScriptInjectionTime, WebContextExt, WebViewExt, ffi,
+};
+use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
+
+use super::HostOptions;
+use crate::{
+    AcceleratorHandler, ContentBlocker, DownloadDecision, DownloadPolicy, DownloadRequest,
+    EngineError, EngineEvent, EventSink, Key, KeyChord, RunAt, UserScript, ViewId,
+};
+
+const EXTENSION_MESSAGE_HANDLER: &str = "oxideExtension";
+
+pub struct Container {
+    fixed: gtk::Fixed,
+}
+
+impl Container {
+    pub fn attach(window: &Window, options: &HostOptions) -> Result<Self, EngineError> {
+        let vbox = window.default_vbox().ok_or(EngineError::MissingContainer)?;
+
+        // GtkFixed đòi cửa sổ luôn đủ lớn để chứa các con của nó, khiến người dùng không thể
+        // thu nhỏ cửa sổ. Bọc trong ScrolledWindow để bỏ ràng buộc đó.
+        let scroller = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+        scroller.set_policy(gtk::PolicyType::External, gtk::PolicyType::External);
+        let fixed = gtk::Fixed::new();
+        scroller.add(&fixed);
+        vbox.pack_start(&scroller, true, true, 0);
+        scroller.show_all();
+
+        // GTK giao phím cho cửa sổ trước rồi mới tới WebView đang có focus, nên chỉ cần bắt
+        // một lần ở đây là phím tắt hoạt động trên mọi trang.
+        let handler = options.accelerators.clone();
+        window.gtk_window().connect_key_press_event(move |_, event| {
+            match chord_from_event(event) {
+                Some(chord) if handler(chord) => glib::Propagation::Stop,
+                _ => glib::Propagation::Proceed,
+            }
+        });
+        Ok(Self { fixed })
+    }
+
+    pub fn build(
+        &self,
+        _window: &Window,
+        _options: &HostOptions,
+        builder: WebViewBuilder<'_>,
+    ) -> Result<WebView, EngineError> {
+        let webview = builder.build_gtk(&self.fixed)?;
+        if let Some(context) = webview.webview().context() {
+            // Tắt bộ đệm tiến trình của WebKit: đóng một tab là tiến trình của nó kết thúc
+            // ngay thay vì nằm chờ tái sử dụng.
+            context.set_cache_model(CacheModel::DocumentBrowser);
+        }
+        Ok(webview)
+    }
+
+    pub fn raise(&self, _window: &Window, webview: &WebView) -> Result<(), EngineError> {
+        if let Some(window) = webview.webview().window() {
+            window.raise();
+        }
+        Ok(())
+    }
+}
+
+/// Trên GTK phím tắt được bắt ở cấp cửa sổ (xem [`Container::attach`]).
+pub fn watch_accelerators(
+    _webview: &WebView,
+    _handler: &AcceleratorHandler,
+) -> Result<(), EngineError> {
+    Ok(())
+}
+
+fn chord_from_event(event: &gdk::EventKey) -> Option<KeyChord> {
+    use gdk::keys::constants as k;
+
+    let state = event.state();
+    let keyval = event.keyval();
+    let key = match keyval {
+        k::Tab | k::ISO_Left_Tab => Key::Tab,
+        k::Left => Key::Left,
+        k::Right => Key::Right,
+        k::Page_Up => Key::PageUp,
+        k::Page_Down => Key::PageDown,
+        k::plus | k::equal | k::KP_Add => Key::Char('='),
+        k::minus | k::underscore | k::KP_Subtract => Key::Char('-'),
+        k::KP_0 => Key::Char('0'),
+        _ => match keyval.name()?.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()) {
+            Some(number) => Key::Function(number),
+            None => Key::Char(keyval.to_unicode()?.to_ascii_uppercase()),
+        },
+    };
+    Some(KeyChord {
+        ctrl: state.contains(gdk::ModifierType::CONTROL_MASK),
+        shift: state.contains(gdk::ModifierType::SHIFT_MASK),
+        alt: state.contains(gdk::ModifierType::MOD1_MASK),
+        key,
+    })
+}
+
+/// WebKitGTK báo tải xuống theo từng `WebContext` chứ không theo từng view, nên việc bắt sự
+/// kiện nằm trong [`EngineState::attach`].
+pub fn configure_downloads<'a>(
+    builder: WebViewBuilder<'a>,
+    _view: ViewId,
+    _policy: &DownloadPolicy,
+    _sink: &EventSink,
+) -> WebViewBuilder<'a> {
+    builder
+}
+
+pub fn reload_bypass_cache(webview: &WebView) -> Result<(), EngineError> {
+    webview.webview().reload_bypass_cache();
+    Ok(())
+}
+
+pub fn stop(webview: &WebView) -> Result<(), EngineError> {
+    webview.webview().stop_loading();
+    Ok(())
+}
+
+pub fn user_agent(webview: &WebView) -> Option<String> {
+    WebViewExt::settings(&webview.webview())?.user_agent().map(Into::into)
+}
+
+type ViewRegistry = Rc<RefCell<HashMap<ViewId, webkit2gtk::WebView>>>;
+
+pub struct EngineState {
+    views: ViewRegistry,
+    filters: Rc<FilterStore>,
+    processes: ProcessMap,
+    downloads_hooked: Cell<bool>,
+}
+
+impl EngineState {
+    pub fn new(web_data_dir: &Path) -> Self {
+        Self {
+            views: ViewRegistry::default(),
+            filters: Rc::new(FilterStore::new(web_data_dir.join("content-filters"))),
+            processes: ProcessMap::default(),
+            downloads_hooked: Cell::new(false),
+        }
+    }
+
+    pub fn attach(
+        &mut self,
+        id: ViewId,
+        webview: &WebView,
+        sink: &EventSink,
+        downloads: &DownloadPolicy,
+        scripts: &[UserScript],
+    ) -> Result<(), EngineError> {
+        let view = webview.webview();
+        if let Some(manager) = view.user_content_manager() {
+            self.filters.register(id, &manager);
+            install_user_scripts(&manager, scripts, sink);
+        }
+        if !self.downloads_hooked.replace(true)
+            && let Some(context) = view.context()
+        {
+            hook_downloads(&context, self.views.clone(), downloads.clone(), sink.clone());
+        }
+        observe(id, &view, sink);
+        self.views.borrow_mut().insert(id, view);
+        Ok(())
+    }
+
+    pub fn view_loading(&mut self, id: ViewId) {
+        self.processes.assign_new_process(id);
+    }
+
+    pub fn detach(&mut self, id: ViewId) {
+        self.views.borrow_mut().remove(&id);
+        self.filters.unregister(id);
+        self.processes.by_view.remove(&id);
+    }
+
+    pub fn set_content_blocker(
+        &mut self,
+        blocker: Option<ContentBlocker>,
+    ) -> Result<(), EngineError> {
+        self.filters.clone().replace(blocker)
+    }
+
+    pub fn process_id(&self, view: ViewId) -> Option<u32> {
+        self.processes.by_view.get(&view).copied()
+    }
+
+    pub fn refresh_process_ids(&mut self, views: &HashMap<ViewId, WebView>) {
+        self.processes.refresh(views.keys().copied());
+    }
+}
+
+fn observe(id: ViewId, view: &webkit2gtk::WebView, sink: &EventSink) {
+    let on_uri = sink.clone();
+    view.connect_uri_notify(move |_| on_uri(EngineEvent::NavigationStateChanged { view: id }));
+
+    let on_gone = sink.clone();
+    view.connect_web_process_terminated(move |_, reason| {
+        tracing::warn!(?id, ?reason, "tiến trình hiển thị trang đã dừng");
+        on_gone(EngineEvent::ProcessGone { view: id });
+    });
+
+    // Trả về `false` để WebKit vẫn tự mở rộng phần tử ra toàn trang.
+    let on_enter = sink.clone();
+    view.connect_enter_fullscreen(move |_| {
+        on_enter(EngineEvent::FullscreenChanged { view: id, fullscreen: true });
+        false
+    });
+    let on_leave = sink.clone();
+    view.connect_leave_fullscreen(move |_| {
+        on_leave(EngineEvent::FullscreenChanged { view: id, fullscreen: false });
+        false
+    });
+
+    // WebKitGTK không tự mở tab mới khi nhấp chuột giữa hoặc Ctrl+nhấp vào liên kết.
+    let on_link = sink.clone();
+    view.connect_decide_policy(move |_, decision, kind| {
+        if kind != PolicyDecisionType::NavigationAction {
+            return false;
+        }
+        let Some(action) = decision
+            .downcast_ref::<NavigationPolicyDecision>()
+            .and_then(|navigation| navigation.navigation_action())
+        else {
+            return false;
+        };
+        let ctrl = action.modifiers() & gdk::ModifierType::CONTROL_MASK.bits() != 0;
+        let opens_tab = action.mouse_button() == 2 || (action.mouse_button() == 1 && ctrl);
+        if action.navigation_type() != NavigationType::LinkClicked || !opens_tab {
+            return false;
+        }
+        let Some(url) = action.request().and_then(|request| request.uri()) else {
+            return false;
+        };
+        decision.ignore();
+        on_link(EngineEvent::NewTabRequested {
+            opener: id,
+            url: url.into(),
+            foreground: action.modifiers() & gdk::ModifierType::SHIFT_MASK.bits() != 0,
+        });
+        true
+    });
+}
+
+fn install_user_scripts(manager: &UserContentManager, scripts: &[UserScript], sink: &EventSink) {
+    let worlds: BTreeSet<&str> = scripts.iter().map(|script| script.world.as_str()).collect();
+    if worlds.is_empty() {
+        return;
+    }
+    let on_message = sink.clone();
+    // WebKit không cho biết tin nhắn đến từ world nào, nên cầu nối tự ghi ID tiện ích vào
+    // đầu tin nhắn. Trang web không với tới handler này vì nó chỉ tồn tại trong các world.
+    manager.connect_script_message_received(Some(EXTENSION_MESSAGE_HANDLER), move |_, message| {
+        let Some(text) = message.js_value().map(|value| value.to_string()) else { return };
+        if let Some((world, body)) = text.split_once('\n') {
+            on_message(EngineEvent::UserScriptMessage {
+                world: world.to_owned(),
+                body: body.to_owned(),
+            });
+        }
+    });
+    for world in worlds {
+        manager.register_script_message_handler_in_world(EXTENSION_MESSAGE_HANDLER, world);
+    }
+    for script in scripts {
+        manager.add_script(&WebKitUserScript::for_world(
+            &script.source,
+            if script.all_frames {
+                UserContentInjectedFrames::AllFrames
+            } else {
+                UserContentInjectedFrames::TopFrame
+            },
+            match script.run_at {
+                RunAt::DocumentStart => UserScriptInjectionTime::Start,
+                RunAt::DocumentEnd => UserScriptInjectionTime::End,
+            },
+            &script.world,
+            &[],
+            &[],
+        ));
+    }
+}
+
+fn hook_downloads(
+    context: &webkit2gtk::WebContext,
+    views: ViewRegistry,
+    policy: DownloadPolicy,
+    sink: EventSink,
+) {
+    context.connect_download_started(move |_, download| {
+        let views = views.clone();
+        let policy = policy.clone();
+        let sink = sink.clone();
+        download.connect_decide_destination(move |download, suggested_name| {
+            let Some(url) = download.request().and_then(|request| request.uri()) else {
+                return false;
+            };
+            let source = download.web_view();
+            let view = views
+                .borrow()
+                .iter()
+                .find_map(|(id, view)| (Some(view) == source.as_ref()).then_some(*id));
+            let request = DownloadRequest {
+                view,
+                url: url.to_string(),
+                suggested_name: suggested_name.to_owned(),
+            };
+            match policy(&request) {
+                DownloadDecision::TakeOver => download.cancel(),
+                DownloadDecision::Native(path) => {
+                    let Ok(destination) = Url::from_file_path(&path) else { return false };
+                    download.set_destination(destination.as_str());
+                    report_native_download(download, request.url, path, sink.clone());
+                }
+            }
+            true
+        });
+    });
+}
+
+fn report_native_download(
+    download: &webkit2gtk::Download,
+    url: String,
+    path: PathBuf,
+    sink: EventSink,
+) {
+    // `finished` luôn được phát sau `failed`, nên ghi nhận lỗi rồi báo một lần duy nhất.
+    let failed = Rc::new(Cell::new(false));
+    let on_failed = failed.clone();
+    download.connect_failed(move |_, _| on_failed.set(true));
+    download.connect_finished(move |_| {
+        sink(EngineEvent::DownloadFinished {
+            url: url.clone(),
+            path: Some(path.clone()),
+            success: !failed.get(),
+        });
+    });
+}
+
+/// Bộ luật chặn đã biên dịch, dùng chung cho mọi view.
+///
+/// WebKit biên dịch luật thành bytecode trên đĩa rồi ánh xạ vào bộ nhớ, nên hàng chục nghìn
+/// luật chỉ tốn một vùng nhớ chia sẻ duy nhất.
+struct FilterStore {
+    directory: PathBuf,
+    store: RefCell<Option<StorePtr>>,
+    current: RefCell<Option<FilterPtr>>,
+    managers: RefCell<HashMap<ViewId, UserContentManager>>,
+    generation: Cell<u64>,
+}
+
+struct StorePtr(*mut ffi::WebKitUserContentFilterStore);
+
+impl Drop for StorePtr {
+    fn drop(&mut self) {
+        // SAFETY: con trỏ do `webkit_user_content_filter_store_new` trả về và ta sở hữu nó.
+        unsafe { glib::gobject_ffi::g_object_unref(self.0.cast()) }
+    }
+}
+
+struct FilterPtr(*mut ffi::WebKitUserContentFilter);
+
+impl Drop for FilterPtr {
+    fn drop(&mut self) {
+        // SAFETY: con trỏ do hàm `*_finish` trả về kèm một tham chiếu thuộc về ta.
+        unsafe { ffi::webkit_user_content_filter_unref(self.0) }
+    }
+}
+
+/// Ngữ cảnh của một lần nạp/biên dịch luật bất đồng bộ.
+struct PendingFilter {
+    owner: Rc<FilterStore>,
+    generation: u64,
+    identifier: CString,
+    rules: std::sync::Arc<str>,
+}
+
+impl FilterStore {
+    fn new(directory: PathBuf) -> Self {
+        Self {
+            directory,
+            store: RefCell::new(None),
+            current: RefCell::new(None),
+            managers: RefCell::default(),
+            generation: Cell::new(0),
+        }
+    }
+
+    fn register(&self, id: ViewId, manager: &UserContentManager) {
+        if let Some(filter) = &*self.current.borrow() {
+            add_filter(manager, filter);
+        }
+        self.managers.borrow_mut().insert(id, manager.clone());
+    }
+
+    fn unregister(&self, id: ViewId) {
+        self.managers.borrow_mut().remove(&id);
+    }
+
+    fn store(&self) -> Result<*mut ffi::WebKitUserContentFilterStore, EngineError> {
+        if let Some(store) = &*self.store.borrow() {
+            return Ok(store.0);
+        }
+        fs::create_dir_all(&self.directory).map_err(|error| {
+            EngineError::Backend(format!("không tạo được {}: {error}", self.directory.display()))
+        })?;
+        let path = self.directory.to_string_lossy();
+        // SAFETY: `path` sống tới hết lời gọi; hàm trả về một GObject mới thuộc về ta.
+        let store =
+            unsafe { ffi::webkit_user_content_filter_store_new(path.as_ref().to_glib_none().0) };
+        *self.store.borrow_mut() = Some(StorePtr(store));
+        Ok(store)
+    }
+
+    fn replace(self: Rc<Self>, blocker: Option<ContentBlocker>) -> Result<(), EngineError> {
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        let Some(blocker) = blocker else {
+            self.apply(None);
+            return Ok(());
+        };
+        let store = self.store()?;
+        let identifier = CString::new(blocker.revision)
+            .map_err(|_| EngineError::Backend("mã phiên bản bộ lọc chứa ký tự NUL".into()))?;
+        let pending = Box::new(PendingFilter {
+            owner: self,
+            generation,
+            identifier,
+            rules: blocker.webkit_rules,
+        });
+        let raw_identifier = pending.identifier.as_ptr();
+        // SAFETY: `identifier` được WebKit sao chép trước khi hàm trả về; quyền sở hữu
+        // `pending` chuyển cho `on_loaded`, vốn luôn được gọi đúng một lần.
+        unsafe {
+            ffi::webkit_user_content_filter_store_load(
+                store,
+                raw_identifier,
+                ptr::null_mut(),
+                Some(on_loaded),
+                Box::into_raw(pending).cast(),
+            );
+        }
+        Ok(())
+    }
+
+    fn apply(&self, filter: Option<FilterPtr>) {
+        for manager in self.managers.borrow().values() {
+            manager.remove_all_filters();
+            if let Some(filter) = &filter {
+                add_filter(manager, filter);
+            }
+        }
+        *self.current.borrow_mut() = filter;
+    }
+}
+
+fn add_filter(manager: &UserContentManager, filter: &FilterPtr) {
+    // SAFETY: cả hai con trỏ đều đang sống; WebKit tự giữ thêm tham chiếu tới bộ lọc.
+    unsafe { ffi::webkit_user_content_manager_add_filter(manager.to_glib_none().0, filter.0) }
+}
+
+/// Đã tìm xong bản biên dịch sẵn trên đĩa; nếu không có thì biên dịch từ JSON.
+unsafe extern "C" fn on_loaded(
+    source: *mut glib::gobject_ffi::GObject,
+    result: *mut gio_ffi::GAsyncResult,
+    data: glib::ffi::gpointer,
+) {
+    // SAFETY: `data` là `Box<PendingFilter>` do `replace` chuyển giao.
+    let pending = unsafe { Box::from_raw(data.cast::<PendingFilter>()) };
+    let store = source.cast::<ffi::WebKitUserContentFilterStore>();
+    let mut error = ptr::null_mut();
+    // SAFETY: `source` và `result` do chính lời gọi `load` cung cấp.
+    let filter =
+        unsafe { ffi::webkit_user_content_filter_store_load_finish(store, result, &mut error) };
+    if !filter.is_null() {
+        finish(&pending, FilterPtr(filter));
+        return;
+    }
+    // SAFETY: khi thất bại, `error` là một GError thuộc về ta.
+    unsafe { glib::ffi::g_clear_error(&mut error) };
+
+    let rules = glib::Bytes::from(pending.rules.as_bytes());
+    let identifier = pending.identifier.as_ptr();
+    // SAFETY: giống `replace`; `rules` được WebKit giữ tham chiếu riêng.
+    unsafe {
+        ffi::webkit_user_content_filter_store_save(
+            store,
+            identifier,
+            rules.to_glib_none().0,
+            ptr::null_mut(),
+            Some(on_saved),
+            Box::into_raw(pending).cast(),
+        );
+    }
+}
+
+unsafe extern "C" fn on_saved(
+    source: *mut glib::gobject_ffi::GObject,
+    result: *mut gio_ffi::GAsyncResult,
+    data: glib::ffi::gpointer,
+) {
+    // SAFETY: `data` là `Box<PendingFilter>` do `on_loaded` chuyển giao.
+    let pending = unsafe { Box::from_raw(data.cast::<PendingFilter>()) };
+    let mut error = ptr::null_mut();
+    // SAFETY: `source` và `result` do chính lời gọi `save` cung cấp.
+    let filter =
+        unsafe { ffi::webkit_user_content_filter_store_save_finish(source.cast(), result, &mut error) };
+    if filter.is_null() {
+        // SAFETY: khi thất bại, `error` là một GError hợp lệ và thuộc về ta.
+        let error: glib::Error = unsafe { from_glib_full(error) };
+        tracing::error!(%error, "WebKit không biên dịch được bộ lọc quảng cáo");
+        return;
+    }
+    finish(&pending, FilterPtr(filter));
+}
+
+fn finish(pending: &PendingFilter, filter: FilterPtr) {
+    // Bỏ qua kết quả đến muộn nếu người dùng đã đổi bộ lọc trong lúc chờ.
+    if pending.owner.generation.get() == pending.generation {
+        pending.owner.apply(Some(filter));
+        tracing::info!("bộ lọc quảng cáo đã sẵn sàng");
+    }
+}
+
+/// Ánh xạ view → PID của `WebKitWebProcess`.
+///
+/// WebKitGTK không công bố PID, nhưng nó sinh tiến trình ngay trong lời gọi tải trang, nên
+/// tiến trình con mới xuất hiện sau `load_url` chính là của view đó. Khi điều hướng sang tên
+/// miền khác WebKit có thể đổi tiến trình; nếu cùng lúc có nhiều ứng viên thì ta để trống
+/// thay vì đoán.
+#[derive(Default)]
+struct ProcessMap {
+    by_view: HashMap<ViewId, u32>,
+}
+
+impl ProcessMap {
+    fn unassigned(&self) -> Vec<u32> {
+        let taken: BTreeSet<u32> = self.by_view.values().copied().collect();
+        web_processes().into_iter().filter(|pid| !taken.contains(pid)).collect()
+    }
+
+    fn assign_new_process(&mut self, view: ViewId) {
+        // Tiến trình sinh sau cùng có PID lớn nhất (trừ khi PID quay vòng).
+        if let Some(pid) = self.unassigned().into_iter().max() {
+            self.by_view.insert(view, pid);
+        }
+    }
+
+    fn refresh(&mut self, views: impl Iterator<Item = ViewId>) {
+        let alive: BTreeSet<u32> = web_processes().into_iter().collect();
+        self.by_view.retain(|_, pid| alive.contains(pid));
+        let orphans: Vec<ViewId> = views.filter(|view| !self.by_view.contains_key(view)).collect();
+        let candidates = self.unassigned();
+        // Thanh công cụ cũng có một tiến trình riêng: nó luôn là PID nhỏ nhất chưa gán.
+        if let ([view], [_, pid]) = (orphans.as_slice(), candidates.as_slice()) {
+            self.by_view.insert(*view, *pid);
+        }
+    }
+}
+
+fn web_processes() -> Vec<u32> {
+    let own_pid = std::process::id();
+    let mut pids: Vec<u32> = fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| is_web_process_of(*pid, own_pid))
+        .collect();
+    pids.sort_unstable();
+    pids
+}
+
+fn is_web_process_of(pid: u32, parent: u32) -> bool {
+    let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+    // Định dạng: `pid (comm) state ppid ...`; comm có thể chứa dấu ngoặc nên tìm từ cuối.
+    let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else { return false };
+    let mut fields = stat[close + 1..].split_whitespace();
+    let state = fields.next();
+    stat[open + 1..close].starts_with("WebKitWebProces")
+        && state != Some("Z")
+        && fields.next().and_then(|ppid| ppid.parse().ok()) == Some(parent)
+}

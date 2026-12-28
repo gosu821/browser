@@ -1,0 +1,22 @@
+//! Tầng trừu tượng hóa nhân hiển thị.
+//!
+//! Phần còn lại của trình duyệt chỉ biết tới [`WebEngineTrait`] và [`EngineEvent`].
+//! Backend mặc định ([`wry_backend`]) dùng WebView có sẵn của hệ điều hành nên không phải
+//! đóng gói (và nạp vào RAM) một bản Chromium riêng.
+
+mod blocker;
+mod engine;
+mod error;
+mod input;
+mod user_script;
+pub mod wry_backend;
+
+pub use blocker::{ContentBlocker, ResourceKind, ResourceRequest};
+pub use engine::{
+    Bounds, DownloadDecision, DownloadPolicy, DownloadRequest, EngineCookie, EngineEvent,
+    EngineKind, EventSink, NavigationState, PageState, SameSite, ViewId, ViewOptions,
+    WebEngineTrait,
+};
+pub use error::EngineError;
+pub use input::{AcceleratorHandler, Key, KeyChord};
+pub use user_script::{RunAt, UserScript};

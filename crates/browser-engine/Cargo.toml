@@ -1,0 +1,39 @@
+[package]
+name = "browser-engine"
+description = "Tầng trừu tượng hóa nhân hiển thị web (WebEngineTrait) và backend tao + wry"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tao.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+url.workspace = true
+wry.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+webkit2gtk = { version = "3", features = ["v2_40"] }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", features = ["NSError", "NSObject", "NSString"] }
+objc2-web-kit = "0.3"
+
+[lints]
+workspace = true
