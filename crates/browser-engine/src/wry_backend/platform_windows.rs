@@ -56,7 +56,9 @@ impl Container {
             // Mọi view dùng chung thư mục dữ liệu phải bật cùng tùy chọn, nhưng tiện ích chỉ
             // cần nạp một lần cho cả profile.
             builder = builder.with_browser_extensions_enabled(true);
-            if !self.extensions_loaded.replace(true) {
+            // Hồ sơ mới chưa có thư mục này, mà wry đọc nó và báo lỗi nếu thiếu. Khi đó chưa
+            // đánh dấu đã nạp, để view tạo sau khi cài tiện ích đầu tiên còn nạp được.
+            if directory.is_dir() && !self.extensions_loaded.replace(true) {
                 builder = builder.with_extensions_path(directory);
             }
         }
