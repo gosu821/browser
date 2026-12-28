@@ -8,11 +8,12 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     rc::Rc,
+    sync::Arc,
 };
 
 use gtk::{
     gdk,
-    gio::ffi as gio_ffi,
+    gio::{self, ffi as gio_ffi},
     glib::{self, translate::*},
     prelude::*,
 };
@@ -396,7 +397,7 @@ struct PendingFilter {
     owner: Rc<FilterStore>,
     generation: u64,
     identifier: CString,
-    rules: std::sync::Arc<str>,
+    rules: Arc<dyn Fn() -> String + Send + Sync>,
 }
 
 impl FilterStore {
@@ -491,21 +492,37 @@ unsafe extern "C" fn on_loaded(
 ) {
     // SAFETY: `data` là `Box<PendingFilter>` do `replace` chuyển giao.
     let pending = unsafe { Box::from_raw(data.cast::<PendingFilter>()) };
-    let store = source.cast::<ffi::WebKitUserContentFilterStore>();
     let mut error = ptr::null_mut();
     // SAFETY: `source` và `result` do chính lời gọi `load` cung cấp.
-    let filter =
-        unsafe { ffi::webkit_user_content_filter_store_load_finish(store, result, &mut error) };
+    let filter = unsafe {
+        ffi::webkit_user_content_filter_store_load_finish(source.cast(), result, &mut error)
+    };
     if !filter.is_null() {
         finish(&pending, FilterPtr(filter));
         return;
     }
     // SAFETY: khi thất bại, `error` là một GError thuộc về ta.
     unsafe { glib::ffi::g_clear_error(&mut error) };
+    glib::MainContext::default().spawn_local(compile(pending));
+}
 
-    let rules = glib::Bytes::from(pending.rules.as_bytes());
+async fn compile(pending: Box<PendingFilter>) {
+    let generate = pending.rules.clone();
+    let Ok(rules) = gio::spawn_blocking(move || generate()).await else {
+        tracing::error!("không sinh được luật chặn quảng cáo");
+        return;
+    };
+    let store = match pending.owner.store() {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::error!(%error, "không mở được kho bộ lọc");
+            return;
+        }
+    };
+    let rules = glib::Bytes::from_owned(rules);
     let identifier = pending.identifier.as_ptr();
-    // SAFETY: giống `replace`; `rules` được WebKit giữ tham chiếu riêng.
+    // SAFETY: như trong `replace`; `rules` được WebKit giữ tham chiếu riêng, còn `pending`
+    // được chuyển cho `on_saved`.
     unsafe {
         ffi::webkit_user_content_filter_store_save(
             store,

@@ -49,8 +49,9 @@ pub struct ResourceRequest<'a> {
 #[derive(Clone)]
 pub struct ContentBlocker {
     pub should_block: Rc<dyn Fn(&ResourceRequest<'_>) -> bool>,
-    /// JSON theo định dạng "content blocker" của WebKit.
-    pub webkit_rules: Arc<str>,
+    /// Sinh JSON theo định dạng "content blocker" của WebKit. Tốn nhiều RAM nên chỉ được gọi
+    /// khi WebKit chưa có bản biên dịch sẵn của `revision` trên đĩa.
+    pub webkit_rules: Arc<dyn Fn() -> String + Send + Sync>,
     /// Đổi khi nội dung luật đổi, để backend biết cần biên dịch lại.
     pub revision: String,
 }

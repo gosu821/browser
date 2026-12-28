@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/browser-engine", "crates/browser-store", "crates/chrome-migrator", "crates/extension-bridge"]
+members = ["crates/browser-engine", "crates/browser-store", "crates/chrome-migrator", "crates/extension-bridge", "crates/memory-guard"]
 
 
 [workspace.package]
@@ -14,6 +14,7 @@ browser-core = { path = "crates/browser-core" }
 browser-engine = { path = "crates/browser-engine" }
 chrome-migrator = { path = "crates/chrome-migrator" }
 extension-bridge = { path = "crates/extension-bridge" }
+memory-guard = { path = "crates/memory-guard" }
 browser-store = { path = "crates/browser-store" }
 
 aes = "0.9"

@@ -152,6 +152,13 @@ impl RuleState {
         }
         *self.current.borrow_mut() = rules;
     }
+
+    /// Bỏ qua kết quả đến muộn nếu người dùng đã đổi bộ lọc trong lúc chờ.
+    fn finish(&self, generation: u64, rules: Retained<WKContentRuleList>) {
+        if self.generation.get() == generation {
+            self.apply(Some(rules));
+        }
+    }
 }
 
 pub struct EngineState {
@@ -207,28 +214,45 @@ impl EngineState {
         // SAFETY: đang ở luồng chính, đã được `main_thread` kiểm chứng.
         let store = unsafe { WKContentRuleListStore::defaultStore(main_thread()?) }
             .ok_or_else(|| EngineError::Backend("không mở được kho bộ lọc của WebKit".into()))?;
-        let rules = self.rules.clone();
-        let completion = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
+        let state = self.rules.clone();
+        let compile_store = store.clone();
+        let identifier = NSString::from_str(&blocker.revision);
+        let compile_identifier = identifier.clone();
+        let on_found = RcBlock::new(move |list: *mut WKContentRuleList, _error: *mut NSError| {
             // SAFETY: WebKit truyền con trỏ hợp lệ hoặc null; `retain` xử lý cả hai.
-            let list = unsafe { Retained::retain(list) };
-            match list {
-                Some(list) if rules.generation.get() == generation => rules.apply(Some(list)),
-                Some(_) => {}
-                None => {
+            if let Some(list) = unsafe { Retained::retain(list) } {
+                state.finish(generation, list);
+                return;
+            }
+            let state = state.clone();
+            let on_compiled =
+                RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
+                    // SAFETY: như trên.
+                    if let Some(list) = unsafe { Retained::retain(list) } {
+                        state.finish(generation, list);
+                        return;
+                    }
                     // SAFETY: như trên.
                     let reason = unsafe { error.as_ref() }
                         .map(|error| error.localizedDescription().to_string())
                         .unwrap_or_default();
                     tracing::error!(reason, "WebKit không biên dịch được bộ lọc quảng cáo");
-                }
+                });
+            // SAFETY: các chuỗi và block đều được WebKit giữ lại tới khi biên dịch xong.
+            unsafe {
+                compile_store
+                    .compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+                        Some(&compile_identifier),
+                        Some(&NSString::from_str(&(blocker.webkit_rules)())),
+                        Some(&on_compiled),
+                    );
             }
         });
-        // SAFETY: các chuỗi và block đều được WebKit giữ lại tới khi biên dịch xong.
+        // SAFETY: như trên.
         unsafe {
-            store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-                Some(&NSString::from_str(&blocker.revision)),
-                Some(&NSString::from_str(&blocker.webkit_rules)),
-                Some(&completion),
+            store.lookUpContentRuleListForIdentifier_completionHandler(
+                Some(&identifier),
+                Some(&on_found),
             );
         }
         Ok(())

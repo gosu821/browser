@@ -1,0 +1,27 @@
+[package]
+name = "memory-guard"
+description = "Tiết kiệm RAM: ngủ đông tab, chặn quảng cáo và theo dõi bộ nhớ"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+browser-engine.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+thiserror.workspace = true
+tracing.workspace = true
+# Bỏ tính năng `single-thread` để biên dịch luật được ở luồng nền.
+adblock = { version = "0.14", default-features = false, features = [
+    "embedded-domain-resolver",
+    "full-regex-handling",
+    "content-blocking",
+] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
