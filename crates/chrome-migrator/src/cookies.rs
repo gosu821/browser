@@ -49,14 +49,14 @@ pub fn read(
     // Cookie phân vùng (CHIPS) gắn với trang nhúng nó; WebView không có API để tạo lại, và
     // nạp như cookie thường sẽ làm sai phạm vi của nó.
     let partitioned = if database::has_column(&database, "cookies", "top_frame_site_key")? {
-        "AND top_frame_site_key = ''"
+        "top_frame_site_key IS NOT ''"
     } else {
-        ""
+        "0"
     };
     let mut statement = database.prepare(&format!(
         "SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure,
-                is_httponly, samesite
-         FROM cookies WHERE 1 {partitioned}"
+                is_httponly, samesite, {partitioned}
+         FROM cookies"
     ))?;
     let mut rows = statement.query([])?;
     let mut cookies = Vec::new();
@@ -64,6 +64,10 @@ pub fn read(
     while let Some(row) = rows.next()? {
         let expires_at = webkit_to_unix_ms(row.get(5)?);
         if expires_at.is_some_and(|expires| expires <= now_ms) {
+            continue;
+        }
+        if row.get(9)? {
+            outcome.skipped += 1;
             continue;
         }
         let domain: String = row.get(0)?;

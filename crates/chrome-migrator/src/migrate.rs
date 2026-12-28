@@ -75,6 +75,8 @@ pub struct Outcome {
     pub failed: usize,
     pub app_bound: usize,
     pub missing_key: usize,
+    /// Đọc được nhưng cố ý không nạp: đã có sẵn, không hợp lệ hoặc nhân không hỗ trợ.
+    pub skipped: usize,
 }
 
 impl Outcome {
@@ -93,6 +95,7 @@ impl Outcome {
             failed: self.failed + other.failed,
             app_bound: self.app_bound + other.app_bound,
             missing_key: self.missing_key + other.missing_key,
+            skipped: self.skipped + other.skipped,
         }
     }
 }
@@ -119,8 +122,15 @@ pub fn migrate(
 ) -> Result<ImportReport> {
     let snapshot = Snapshot::new(&profile.path)?;
     let decryptor = Decryptor::load(&profile.user_data_dir);
-    let preferences =
-        ["Preferences", "Secure Preferences"].map(|name| read_json(&profile.path.join(name)));
+    // Thiếu hay không chép được thì coi như rỗng: chỉ mất thiết lập phụ.
+    let preferences = ["Preferences", "Secure Preferences"].map(|name| {
+        snapshot
+            .file(name)
+            .ok()
+            .flatten()
+            .map(|file| read_json(&file))
+            .unwrap_or_default()
+    });
     let now = now_ms();
 
     let mut report = ImportReport {
@@ -133,14 +143,22 @@ pub fn migrate(
         on_progress(category);
         let result: Result<Outcome> = store.transaction(|store| {
             Ok(match category {
-                Category::Bookmarks => match snapshot.file("Bookmarks")? {
-                    Some(file) => {
+                Category::Bookmarks => {
+                    // Chrome đăng nhập tài khoản Google giữ dấu trang tài khoản ở tệp riêng.
+                    let mut files = Vec::new();
+                    for name in ["Bookmarks", "AccountBookmarks"] {
+                        files.extend(snapshot.file(name)?);
+                    }
+                    let mut imported = 0;
+                    if !files.is_empty() {
                         let favicons = snapshot.database("Favicons")?;
                         let favicons = favicons.as_deref().map(database::open).transpose()?;
-                        bookmarks::import(&file, favicons.as_ref(), store)?.into()
+                        for file in files {
+                            imported += bookmarks::import(&file, favicons.as_ref(), store)?;
+                        }
                     }
-                    None => Outcome::default(),
-                },
+                    imported.into()
+                }
                 Category::History => {
                     let mut imported = 0;
                     if let Some(file) = snapshot.database("History")? {
@@ -196,7 +214,7 @@ pub fn migrate(
                     imported.into()
                 }
                 Category::Tabs => {
-                    report.tabs = sessions::read(&profile.path)?;
+                    report.tabs = sessions::read(&profile.path, &snapshot)?;
                     report.tabs.len().into()
                 }
                 Category::Extensions => extensions::import(
@@ -217,22 +235,38 @@ fn describe(category: Category, result: Result<Outcome>) -> CategoryReport {
     let has_file_fallback = matches!(category, Category::Passwords | Category::Cookies);
     match result {
         Ok(outcome) => {
-            let message = if outcome.app_bound > 0 {
-                Some(format!(
+            let mut notes = Vec::new();
+            if outcome.app_bound > 0 {
+                notes.push(format!(
                     "{} mục được Chrome khóa bằng App-Bound Encryption nên chỉ Chrome mở được. \
                      Hãy xuất ra tệp từ Chrome rồi nhập tệp đó.",
                     outcome.app_bound
-                ))
-            } else if outcome.missing_key > 0 {
-                Some(format!(
+                ));
+            }
+            if outcome.missing_key > 0 {
+                notes.push(format!(
                     "Không lấy được khóa giải mã từ hệ điều hành cho {} mục.",
                     outcome.missing_key
-                ))
-            } else if outcome.failed > 0 {
-                Some(format!("{} mục bị hỏng nên đã bỏ qua.", outcome.failed))
-            } else {
-                None
-            };
+                ));
+            }
+            // `failed` gồm cả hai loại lỗi khóa ở trên.
+            let broken = outcome.failed - outcome.app_bound - outcome.missing_key;
+            if broken > 0 {
+                notes.push(format!("{broken} mục bị hỏng nên đã bỏ qua."));
+            }
+            if outcome.skipped > 0 {
+                let skipped = outcome.skipped;
+                match category {
+                    Category::Passwords => notes.push(format!(
+                        "{skipped} tài khoản đã có sẵn hoặc có địa chỉ không hợp lệ."
+                    )),
+                    Category::Cookies => notes.push(format!(
+                        "{skipped} cookie phân vùng không nạp được vào nhân này."
+                    )),
+                    _ => {}
+                }
+            }
+            let message = (!notes.is_empty()).then(|| notes.join(" "));
             CategoryReport {
                 category,
                 imported: outcome.imported,
@@ -451,6 +485,8 @@ mod tests {
         let passwords = category(&report, Category::Passwords);
         assert_eq!((passwords.imported, passwords.failed), (1, 1));
         assert!(passwords.needs_file_import);
+        let cookie_message = category(&report, Category::Cookies).message.as_deref();
+        assert!(cookie_message.unwrap().contains("1 cookie phân vùng"));
 
         assert_eq!(report.cookies.len(), 1);
         assert_eq!(
@@ -493,10 +529,65 @@ mod tests {
         let vault = Vault::ephemeral();
         run(root.path(), &store, &vault);
         let tree = store.bookmark_tree().unwrap();
-        run(root.path(), &store, &vault);
+        let second = run(root.path(), &store, &vault);
         assert_eq!(store.bookmark_tree().unwrap(), tree);
         assert_eq!(store.history("", i64::MAX, 10).unwrap().len(), 1);
         assert_eq!(store.logins("").unwrap().len(), 1);
+        let passwords = category(&second, Category::Passwords);
+        assert_eq!(passwords.imported, 0);
+        let message = passwords.message.as_deref().unwrap();
+        // Số mục đã có sẵn không được che mất cảnh báo App-Bound.
+        assert!(message.contains("App-Bound") && message.contains("1 tài khoản đã có sẵn"));
+    }
+
+    fn write_account_bookmarks(profile: &Path) {
+        fs::write(
+            profile.join("AccountBookmarks"),
+            r#"{"roots":{"bookmark_bar":{"name":"Bar","children":[
+                {"type":"url","name":"A","url":"https://a.vn/","date_added":"0"},
+                {"type":"url","name":"C","url":"https://c.vn/","date_added":"0"}]}}}"#,
+        )
+        .unwrap();
+    }
+
+    fn bar_urls(store: &Store) -> Vec<String> {
+        store
+            .bookmarks_in(RootFolder::Bar.id())
+            .unwrap()
+            .into_iter()
+            .filter_map(|bookmark| bookmark.url)
+            .collect()
+    }
+
+    #[test]
+    fn merges_account_bookmarks_without_duplicates() {
+        let root = tempfile::tempdir().unwrap();
+        build_profile(root.path());
+        write_account_bookmarks(&root.path().join("Default"));
+        let store = Store::open_in_memory().unwrap();
+        let vault = Vault::ephemeral();
+
+        let report = run(root.path(), &store, &vault);
+        assert_eq!(category(&report, Category::Bookmarks).imported, 3);
+        assert_eq!(bar_urls(&store), ["https://a.vn/", "https://c.vn/"]);
+
+        let report = run(root.path(), &store, &vault);
+        assert_eq!(category(&report, Category::Bookmarks).imported, 0);
+        assert_eq!(bar_urls(&store), ["https://a.vn/", "https://c.vn/"]);
+    }
+
+    #[test]
+    fn reads_a_profile_with_only_account_bookmarks() {
+        let root = tempfile::tempdir().unwrap();
+        build_profile(root.path());
+        let profile = root.path().join("Default");
+        fs::remove_file(profile.join("Bookmarks")).unwrap();
+        write_account_bookmarks(&profile);
+        let store = Store::open_in_memory().unwrap();
+
+        let report = run(root.path(), &store, &Vault::ephemeral());
+        assert_eq!(category(&report, Category::Bookmarks).imported, 2);
+        assert_eq!(bar_urls(&store), ["https://a.vn/", "https://c.vn/"]);
     }
 
     #[test]

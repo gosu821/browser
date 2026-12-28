@@ -61,11 +61,12 @@ Mở **⋮ → Import 1-Click từ Chrome**. Oxide tự tìm mọi hồ sơ Chro
 | Dữ liệu | Trạng thái |
 |---|---|
 | Dấu trang (giữ nguyên thư mục), lịch sử, thẻ đang mở | Đầy đủ |
-| Tự động điền, công cụ tìm kiếm | Đầy đủ, trừ thẻ thanh toán (cố ý không chuyển) |
+| Tự động điền | Địa chỉ điền được từ nút chìa khóa; giá trị biểu mẫu lẻ được lưu nhưng chưa gợi ý khi gõ; thẻ thanh toán cố ý không chuyển |
+| Công cụ tìm kiếm | Đầy đủ |
 | Mật khẩu, cookie | Giải mã bằng kho khóa của hệ điều hành |
 | Tiện ích | Sao chép lại và ghi rõ cái nào chạy được |
 
-Từ Chrome 127 trên Windows, cookie và dần cả mật khẩu được khóa riêng cho Chrome (App-Bound Encryption, tiền tố `v20`). Oxide **không vượt qua** lớp bảo vệ này: các mục đó được đếm và báo lại, kèm hướng dẫn xuất mật khẩu từ `chrome://password-manager/settings`. Trang nhập nhận tệp CSV mật khẩu, HTML dấu trang, và cookie dạng JSON hoặc Netscape.
+Từ Chrome 127 trên Windows, cookie và dần cả mật khẩu được khóa riêng cho Chrome (App-Bound Encryption, tiền tố `v20`). Oxide **không vượt qua** lớp bảo vệ này: các mục đó được đếm và báo lại, kèm hướng dẫn xuất mật khẩu từ `chrome://password-manager/settings`. Trang nhập nhận tệp CSV mật khẩu và cookie dạng JSON hoặc Netscape.
 
 ### Phím tắt
 

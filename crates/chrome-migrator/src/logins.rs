@@ -46,7 +46,7 @@ pub fn import(file: &Path, decryptor: &Decryptor, store: &Store, vault: &Vault) 
             Ok(password) => {
                 let username: String = row.get(2)?;
                 let created_ms = webkit_to_unix_ms(row.get(4)?).unwrap_or_default();
-                store.import_login(
+                let added = store.import_login(
                     vault,
                     &NewLogin {
                         url,
@@ -55,7 +55,11 @@ pub fn import(file: &Path, decryptor: &Decryptor, store: &Store, vault: &Vault) 
                         created_ms,
                     },
                 )?;
-                outcome.imported += 1;
+                if added {
+                    outcome.imported += 1;
+                } else {
+                    outcome.skipped += 1;
+                }
             }
             Err(error) => outcome.fail(error),
         }

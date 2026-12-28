@@ -76,3 +76,37 @@ fn copy_if_exists(source: &Path, target: &Path) -> Result<bool> {
         Err(error) => Err(MigrateError::io(source)(error)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    use super::*;
+
+    #[test]
+    fn copies_keep_uncheckpointed_rows_and_are_removed_on_drop() {
+        let profile = tempfile::tempdir().unwrap();
+        let chrome = Connection::open(profile.path().join("History")).unwrap();
+        chrome
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 PRAGMA wal_autocheckpoint = 0;
+                 CREATE TABLE t (value TEXT);
+                 INSERT INTO t VALUES ('chưa gộp');",
+            )
+            .unwrap();
+
+        let snapshot = Snapshot::new(profile.path()).unwrap();
+        // Kết nối của "Chrome" vẫn mở nên dòng trên còn nằm trong tệp -wal.
+        let copy = snapshot.database("History").unwrap().unwrap();
+        let value: String = Connection::open(&copy)
+            .unwrap()
+            .query_row("SELECT value FROM t", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(value, "chưa gộp");
+        assert_eq!(snapshot.file("khong-co").unwrap(), None);
+
+        drop(snapshot);
+        assert!(!copy.exists());
+    }
+}

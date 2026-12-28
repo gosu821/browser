@@ -1,14 +1,10 @@
 //! Đọc tệp phiên làm việc SNSS của Chrome: một chuỗi lệnh ghi nối tiếp mô tả các tab.
 
-use std::{
-    collections::HashMap,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, fs, path::Path};
 
 use serde::Serialize;
 
-use crate::{MigrateError, Result};
+use crate::{MigrateError, Result, snapshot::Snapshot};
 
 const SET_TAB_WINDOW: u8 = 0;
 const SET_TAB_INDEX: u8 = 2;
@@ -38,26 +34,27 @@ struct TabState {
 /// Đọc các tab đang mở trong phiên gần nhất có dữ liệu.
 ///
 /// Chrome vừa khởi động sẽ tạo tệp phiên mới gần như trống, nên phải lùi về tệp trước đó.
-pub fn read(profile: &Path) -> Result<Vec<ImportedTab>> {
-    let directory = profile.join("Sessions");
-    let mut files: Vec<PathBuf> = fs::read_dir(&directory)
+pub fn read(profile: &Path, snapshot: &Snapshot) -> Result<Vec<ImportedTab>> {
+    let mut files: Vec<String> = fs::read_dir(profile.join("Sessions"))
         .into_iter()
         .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| {
-            path.file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with("Session_"))
-        })
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("Session_"))
+        .map(|name| format!("Sessions/{name}"))
         .collect();
     // Tên tệp chứa thời điểm tạo với số chữ số cố định, nên thứ tự chữ cái là thứ tự thời gian.
     files.sort();
-    files.extend([
-        profile.join("Last Session"),
-        profile.join("Current Session"),
-    ]);
+    files.extend(["Last Session", "Current Session"].map(str::to_owned));
     let mut last_error = None;
-    for file in files.iter().rev().filter(|file| file.is_file()) {
-        let bytes = fs::read(file).map_err(MigrateError::io(file))?;
+    for name in files.iter().rev() {
+        if !profile.join(name).is_file() {
+            continue;
+        }
+        // Chỉ chép tệp khi cần tới nó; Chrome đang khóa thì báo ngay.
+        let Some(file) = snapshot.file(name)? else {
+            continue;
+        };
+        let bytes = fs::read(&file).map_err(MigrateError::io(&file))?;
         match parse(&bytes) {
             Ok(tabs) if !tabs.is_empty() => return Ok(tabs),
             Ok(_) => {}
