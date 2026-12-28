@@ -4,13 +4,20 @@ Trình duyệt web viết bằng Rust, trải nghiệm giống Chrome, với hai
 
 Mặc định Oxide dùng nhân hiển thị có sẵn của hệ điều hành (WebKitGTK, WebView2 hoặc WKWebView) nên tệp chạy chỉ khoảng 12 MB. Ai cần tiện ích Chrome đầy đủ có thể biên dịch thêm nhân Chromium (CEF).
 
-## Cài đặt và chạy
+## Tải bản dựng sẵn
 
-Cần Rust 1.92 trở lên.
+Lấy gói cho Windows, macOS hoặc Linux ở trang [Releases](https://github.com/gosu821/browser/releases). Bản Windows và macOS chưa được ký số nên hệ điều hành sẽ cảnh báo ở lần mở đầu:
+
+- Windows (SmartScreen): bấm **More info → Run anyway**.
+- macOS: vào **System Settings → Privacy & Security → Open Anyway**.
+
+## Tự biên dịch
+
+Cần Rust 1.95 trở lên.
 
 | Hệ điều hành | Cần có trước |
 |---|---|
-| Ubuntu, Debian | `sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev` |
+| Ubuntu, Debian | `sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev` |
 | Windows 10, 11 | Visual Studio Build Tools (C++) và WebView2 Runtime (Windows 11 có sẵn) |
 | macOS 14 trở lên | `xcode-select --install` |
 
@@ -24,7 +31,7 @@ cargo run --release
 |---|---|---|
 | Linux | `packaging/linux/package.sh` | `.deb`, `.tar.gz` |
 | macOS | `packaging/macos/package.sh` | `Oxide.app`, `.dmg` |
-| Windows | `powershell -File packaging\windows\package.ps1` | `.zip` |
+| Windows | `powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1` | `.zip` |
 
 `oxide --help` liệt kê các tùy chọn và biến môi trường.
 
@@ -42,7 +49,8 @@ cargo run --release
 
 - Thẻ không dùng quá 5 phút (chỉnh được) sẽ ngủ đông: tiến trình của trang bị hủy, tiêu đề, biểu tượng và vị trí cuộn được giữ lại. Thẻ đang ghim, đang phát âm thanh hoặc đang nhập dở thì không bị đụng tới.
 - Thẻ khôi phục từ phiên trước chỉ tải khi bạn bấm vào.
-- Quảng cáo và trình theo dõi bị chặn ở tầng mạng theo EasyList và EasyPrivacy, tắt được cho từng trang.
+- Quảng cáo và trình theo dõi bị chặn ở tầng mạng theo EasyList và EasyPrivacy, tắt được cho từng trang. Lúc khởi động, trang đầu tiên chờ bộ chặn sẵn sàng tối đa 3 giây; quá thời gian đó (ví dụ lần biên dịch danh sách đầu tiên) trang vẫn tải và có thể chưa bị chặn.
+- Mỗi thẻ hiện số RAM đang dùng, hoặc số đã tiết kiệm (dấu `−`) khi đang ngủ đông; thẻ hẹp và thẻ ghim hiện số dưới biểu tượng. Các thẻ chung một tiến trình được chia đều RAM của tiến trình đó.
 
 Đo bản release trên Ubuntu 24.04 (tổng PSS của mọi tiến trình, 5 trang thử nghiệm):
 
@@ -157,6 +165,9 @@ cargo clippy --workspace --all-targets
 - Chỉ bản Linux đã được chạy thử thật. Bản Windows và macOS mới qua kiểm tra biên dịch.
 - Nhân CEF đã chạy thử trên Linux (X11). Bản CEF cho Windows mới qua kiểm tra kiểu.
 - Thẻ ngủ đông mất lịch sử lùi/tiến.
+- Chỉ vị trí cuộn của cả trang được lưu; trang cuộn trong một khung con sẽ về đầu khi thức dậy.
+- Trên Linux, tiến trình của từng thẻ được suy đoán nên số RAM trên thẻ có thể tạm thời vắng.
+- Thẻ ghim không tự ngủ đông.
 - Cửa sổ bật lên (ví dụ đăng nhập qua Google) mở thành thẻ mới, nên trang nào cần liên lạc ngược với cửa sổ mẹ sẽ không hoàn tất được.
 - Mỗi hồ sơ chỉ có một cửa sổ thường.
 - Chưa có tìm trong trang, đồng bộ và tự cập nhật.
