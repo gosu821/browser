@@ -162,7 +162,7 @@ cargo clippy --workspace --all-targets
 
 ## Giới hạn hiện tại
 
-- Chỉ bản Linux đã được chạy thử thật. Bản Windows và macOS mới qua kiểm tra biên dịch.
+- Chỉ bản Linux đã được dùng thử bằng tay. Bản Windows và macOS mới qua kiểm thử tự động và khởi động thử trên máy chủ GitHub.
 - Nhân CEF đã chạy thử trên Linux (X11). Bản CEF cho Windows mới qua kiểm tra kiểu.
 - Thẻ ngủ đông mất lịch sử lùi/tiến.
 - Chỉ vị trí cuộn của cả trang được lưu; trang cuộn trong một khung con sẽ về đầu khi thức dậy.
