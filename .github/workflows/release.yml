@@ -113,6 +113,10 @@ jobs:
       - name: Đóng gói cho Windows
         if: runner.os == 'Windows'
         shell: pwsh
+        # Giữ .pdb để cdb in được stack nếu bước khởi động thử bị sập.
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_STRIP: none
         run: ./packaging/windows/package.ps1
 
       - name: Cài thử gói .deb
@@ -158,6 +162,33 @@ jobs:
               echo '::error::Oxide không tải xong trang nào trong 90 giây'
               exit 1
           fi
+
+      - name: Chẩn đoán lỗi sập trên Windows
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (-not (Test-Path $cdb)) {
+              Write-Host "Không tìm thấy $cdb, bỏ qua chẩn đoán"
+              exit 0
+          }
+          $env:OXIDE_DATA_DIR = "$env:RUNNER_TEMP\oxide-debug"
+          $env:OXIDE_LOG = 'debug'
+          $log = "$env:RUNNER_TEMP\cdb.log"
+          # Không dùng -g: lệnh -c phải chạy ở điểm dừng đầu tiên, trước lỗi sập.
+          # Không dùng -o: mỗi tiến trình con của WebView2 sẽ làm `g` dừng sớm.
+          $commands = 'sxe av; sxe sov; g; .lastevent; .ecxr; kn 60; ~*kn 20; q'
+          $arguments = "-G -logo `"$log`" -y target\release -c `"$commands`" target\release\oxide.exe https://example.com/"
+          $process = Start-Process -FilePath $cdb -ArgumentList $arguments -NoNewWindow -PassThru
+          # Không sập thì cửa sổ cứ mở mãi: dừng cdb, tiến trình đang gỡ lỗi tắt theo.
+          if (-not $process.WaitForExit(90000)) {
+              Write-Host 'Oxide không sập trong 90 giây, dừng cdb'
+              $process.Kill($true)
+              $process.WaitForExit()
+          }
+          if (Test-Path $log) { Get-Content $log }
 
       - uses: actions/upload-artifact@v7
         with:
