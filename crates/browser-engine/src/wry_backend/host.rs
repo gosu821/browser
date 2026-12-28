@@ -15,6 +15,9 @@ use crate::{AcceleratorHandler, Bounds, EngineError};
 
 pub struct HostOptions {
     pub web_data_dir: PathBuf,
+    /// Nơi giữ bộ lọc quảng cáo đã biên dịch. Tách khỏi `web_data_dir` để cửa sổ ẩn danh
+    /// dùng lại được thay vì biên dịch lại từ đầu.
+    pub filter_cache_dir: PathBuf,
     /// Thư mục chứa tiện ích đã giải nén, mỗi tiện ích một thư mục con.
     /// Chỉ WebView2 nạp trực tiếp được.
     pub extensions_dir: Option<PathBuf>,
@@ -44,8 +47,8 @@ impl WebViewHost {
         &self.window
     }
 
-    pub fn web_data_dir(&self) -> &Path {
-        &self.options.web_data_dir
+    pub fn filter_cache_dir(&self) -> &Path {
+        &self.options.filter_cache_dir
     }
 
     pub fn loads_extensions(&self) -> bool {

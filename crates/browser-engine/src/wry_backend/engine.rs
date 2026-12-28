@@ -21,7 +21,7 @@ pub struct WryEngine {
 impl WryEngine {
     pub fn new(host: Rc<WebViewHost>, sink: EventSink, downloads: DownloadPolicy) -> Self {
         Self {
-            platform: platform::EngineState::new(host.web_data_dir()),
+            platform: platform::EngineState::new(host.filter_cache_dir(), &sink),
             host,
             sink,
             downloads,

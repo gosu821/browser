@@ -20,6 +20,8 @@ pub struct Settings {
     pub suspend_after_minutes: u32,
     pub offer_to_save_passwords: bool,
     pub download_directory: Option<String>,
+    /// Đã chuyển dữ liệu từ Chrome, nên không mời ở trang thẻ mới nữa.
+    pub imported_from_chrome: bool,
 }
 
 impl Default for Settings {
@@ -34,6 +36,7 @@ impl Default for Settings {
             suspend_after_minutes: 5,
             offer_to_save_passwords: true,
             download_directory: None,
+            imported_from_chrome: false,
         }
     }
 }

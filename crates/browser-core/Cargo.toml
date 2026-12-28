@@ -1,0 +1,36 @@
+[package]
+name = "browser-core"
+description = "Lõi trình duyệt: tab, phiên làm việc, điều hướng, tải xuống và điều phối bộ nhớ"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+browser-engine.workspace = true
+browser-store.workspace = true
+chrome-migrator.workspace = true
+directories.workspace = true
+extension-bridge.workspace = true
+memory-guard.workspace = true
+psl.workspace = true
+reqwest = { version = "0.13", default-features = false, features = [
+    "http2",
+    "rustls-no-provider",
+    "stream",
+    "system-proxy",
+] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

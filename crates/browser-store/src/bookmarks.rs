@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::{Result, Store, StoreError};
 
@@ -207,6 +208,35 @@ impl Store {
             .execute(params![page_url, data_url])?;
         Ok(())
     }
+
+    /// Favicon của trang, hoặc của trang chủ cùng website nếu trang chưa có.
+    pub fn favicon(&self, page_url: &str) -> Result<Option<String>> {
+        let home = home_page(page_url).unwrap_or_default();
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT data_url FROM favicons WHERE page_url IN (?1, ?2)
+                 ORDER BY page_url = ?1 DESC LIMIT 1",
+            )?
+            .query_row([page_url, &home], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Lưu favicon cho cả website; dấu trang có sẵn của đúng trang này cũng được cập nhật.
+    pub fn save_site_favicon(&self, page_url: &str, data_url: &str) -> Result<()> {
+        if let Some(home) = home_page(page_url) {
+            self.save_favicon(&home, data_url)?;
+        }
+        if self.find_bookmark(page_url)?.is_some() {
+            self.save_favicon(page_url, data_url)?;
+        }
+        Ok(())
+    }
+}
+
+fn home_page(page_url: &str) -> Option<String> {
+    let url = Url::parse(page_url).ok().filter(|url| url.has_host())?;
+    Some(format!("{}/", url.origin().ascii_serialization()))
 }
 
 fn reject_root(id: BookmarkId) -> Result<()> {
@@ -238,6 +268,16 @@ mod tests {
 
     fn titles(store: &Store, parent: BookmarkId) -> Vec<String> {
         store.bookmarks_in(parent).unwrap().into_iter().map(|b| b.title).collect()
+    }
+
+    #[test]
+    fn favicons_fall_back_to_the_site() {
+        let store = Store::open_in_memory().unwrap();
+        store.save_site_favicon("https://a.vn/bai/1", "data:a").unwrap();
+        assert_eq!(store.favicon("https://a.vn/bai/2").unwrap().as_deref(), Some("data:a"));
+        assert_eq!(store.favicon("https://b.a.vn/").unwrap(), None);
+        store.save_favicon("https://a.vn/bai/2", "data:b").unwrap();
+        assert_eq!(store.favicon("https://a.vn/bai/2").unwrap().as_deref(), Some("data:b"));
     }
 
     #[test]

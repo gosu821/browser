@@ -157,10 +157,10 @@ pub struct EngineState {
 }
 
 impl EngineState {
-    pub fn new(web_data_dir: &Path) -> Self {
+    pub fn new(filter_cache_dir: &Path, sink: &EventSink) -> Self {
         Self {
             views: ViewRegistry::default(),
-            filters: Rc::new(FilterStore::new(web_data_dir.join("content-filters"))),
+            filters: Rc::new(FilterStore::new(filter_cache_dir.to_owned(), sink.clone())),
             processes: ProcessMap::default(),
             downloads_hooked: Cell::new(false),
         }
@@ -368,6 +368,7 @@ fn report_native_download(
 /// luật chỉ tốn một vùng nhớ chia sẻ duy nhất.
 struct FilterStore {
     directory: PathBuf,
+    sink: EventSink,
     store: RefCell<Option<StorePtr>>,
     current: RefCell<Option<FilterPtr>>,
     managers: RefCell<HashMap<ViewId, UserContentManager>>,
@@ -401,9 +402,10 @@ struct PendingFilter {
 }
 
 impl FilterStore {
-    fn new(directory: PathBuf) -> Self {
+    fn new(directory: PathBuf, sink: EventSink) -> Self {
         Self {
             directory,
+            sink,
             store: RefCell::new(None),
             current: RefCell::new(None),
             managers: RefCell::default(),
@@ -476,6 +478,7 @@ impl FilterStore {
             }
         }
         *self.current.borrow_mut() = filter;
+        (self.sink)(EngineEvent::ContentBlockerReady);
     }
 }
 
@@ -559,7 +562,6 @@ fn finish(pending: &PendingFilter, filter: FilterPtr) {
     // Bỏ qua kết quả đến muộn nếu người dùng đã đổi bộ lọc trong lúc chờ.
     if pending.owner.generation.get() == pending.generation {
         pending.owner.apply(Some(filter));
-        tracing::info!("bộ lọc quảng cáo đã sẵn sàng");
     }
 }
 

@@ -199,14 +199,15 @@ pub fn user_agent(webview: &WebView) -> Option<String> {
 type SharedBlocker = Rc<RefCell<Option<ContentBlocker>>>;
 
 pub struct EngineState {
+    sink: EventSink,
     blocker: SharedBlocker,
     /// PID theo view; điền bất đồng bộ bởi [`EngineState::refresh_process_ids`].
     processes: Rc<RefCell<HashMap<ViewId, u32>>>,
 }
 
 impl EngineState {
-    pub fn new(_web_data_dir: &Path) -> Self {
-        Self { blocker: SharedBlocker::default(), processes: Rc::default() }
+    pub fn new(_filter_cache_dir: &Path, sink: &EventSink) -> Self {
+        Self { sink: sink.clone(), blocker: SharedBlocker::default(), processes: Rc::default() }
     }
 
     pub fn attach(
@@ -234,6 +235,7 @@ impl EngineState {
         blocker: Option<ContentBlocker>,
     ) -> Result<(), EngineError> {
         *self.blocker.borrow_mut() = blocker;
+        (self.sink)(EngineEvent::ContentBlockerReady);
         Ok(())
     }
 

@@ -1,6 +1,6 @@
 //! Nhập từ tệp do người dùng tự xuất, dùng khi Chrome không cho đọc trực tiếp.
 
-use std::{io::Read, path::Path};
+use std::io::Read;
 
 use browser_store::{NewLogin, Store, Vault};
 use serde::{Deserialize, Serialize};
@@ -64,8 +64,7 @@ pub fn import_password_csv(
 
 /// Đọc tệp cookie dạng JSON (tiện ích Cookie-Editor, EditThisCookie) hoặc Netscape
 /// (`cookies.txt`).
-pub fn parse_cookie_file(path: &Path, now_ms: i64) -> Result<Vec<ImportedCookie>> {
-    let text = std::fs::read_to_string(path).map_err(MigrateError::io(path))?;
+pub fn parse_cookies(text: &str, now_ms: i64) -> Result<Vec<ImportedCookie>> {
     let text = text.trim_start_matches('\u{feff}').trim_start();
     let cookies = if text.starts_with(['[', '{']) { parse_json(text)? } else { parse_netscape(text)? };
     let now = now_ms / 1000;
@@ -192,9 +191,7 @@ mod tests {
     }
 
     fn parse(text: &str) -> Result<Vec<ImportedCookie>> {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(file.path(), text).unwrap();
-        parse_cookie_file(file.path(), 1_000_000)
+        parse_cookies(text, 1_000_000)
     }
 
     #[test]

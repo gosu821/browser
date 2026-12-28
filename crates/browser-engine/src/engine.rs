@@ -133,6 +133,8 @@ pub enum EngineEvent {
     ProcessGone { view: ViewId },
     /// Bộ chặn nội dung vừa chặn một yêu cầu mạng của trang.
     RequestBlocked { view: ViewId },
+    /// Bộ chặn nội dung mới đã có hiệu lực trên mọi view.
+    ContentBlockerReady,
     /// Người dùng gửi biểu mẫu đăng nhập. Dữ liệu do trang cung cấp nên không đáng tin;
     /// `page_url` thì do nhân hiển thị xác nhận.
     CredentialsSubmitted { view: ViewId, page_url: String, username: String, password: String },

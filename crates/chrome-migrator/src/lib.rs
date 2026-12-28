@@ -6,7 +6,7 @@
 //! Chrome trên Windows từ bản 127 khóa cookie (và dần cả mật khẩu) bằng App-Bound
 //! Encryption: chỉ chính Chrome giải mã được. Crate này không tìm cách vượt qua lớp bảo vệ
 //! đó mà báo rõ trong [`ImportReport`], để người dùng xuất tệp từ Chrome rồi nhập bằng
-//! [`import_password_csv`] và [`parse_cookie_file`].
+//! [`import_password_csv`] và [`parse_cookies`].
 
 mod bookmarks;
 mod cookies;
@@ -26,7 +26,7 @@ mod web_data;
 
 pub use cookies::{CookieSameSite, ImportedCookie};
 pub use error::MigrateError;
-pub use fallback::{CsvImport, import_password_csv, parse_cookie_file};
+pub use fallback::{CsvImport, import_password_csv, parse_cookies};
 pub use locate::{ChromeProfile, find_profiles, find_profiles_in};
 pub use migrate::{Category, CategoryReport, ImportOptions, ImportReport, migrate};
 pub use sessions::ImportedTab;

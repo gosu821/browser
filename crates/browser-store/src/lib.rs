@@ -26,7 +26,7 @@ pub use downloads::{DownloadId, DownloadRecord, DownloadState};
 pub use error::StoreError;
 pub use extensions::{ExtensionRecord, ExtensionSupport};
 pub use history::{HistoryEntry, HistoryUrl};
-pub use passwords::{Login, LoginSummary, NewLogin};
+pub use passwords::{Login, LoginSummary, NewLogin, login_origin};
 pub use search_engines::SearchEngine;
 pub use settings::Settings;
 pub use time::now_ms;

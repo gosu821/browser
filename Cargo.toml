@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/browser-engine", "crates/browser-store", "crates/chrome-migrator", "crates/extension-bridge", "crates/memory-guard"]
+members = ["crates/browser-core", "crates/browser-engine", "crates/browser-store", "crates/chrome-migrator", "crates/extension-bridge", "crates/memory-guard"]
 
 
 [workspace.package]
@@ -37,7 +37,7 @@ sha2 = "0.11"
 tao = "0.38"
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio = { version = "1", default-features = false, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"

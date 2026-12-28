@@ -9,7 +9,7 @@ use std::{
 
 use block2::RcBlock;
 use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained, runtime::NSObjectProtocol, runtime::ProtocolObject, sel,
 };
 use objc2_foundation::{NSError, NSObject, NSString};
@@ -132,8 +132,8 @@ pub fn user_agent(webview: &WebView) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-#[derive(Default)]
 struct RuleState {
+    sink: EventSink,
     current: RefCell<Option<Retained<WKContentRuleList>>>,
     controllers: RefCell<HashMap<ViewId, Retained<WKUserContentController>>>,
     generation: Cell<u64>,
@@ -151,6 +151,7 @@ impl RuleState {
             }
         }
         *self.current.borrow_mut() = rules;
+        (self.sink)(EngineEvent::ContentBlockerReady);
     }
 
     /// Bỏ qua kết quả đến muộn nếu người dùng đã đổi bộ lọc trong lúc chờ.
@@ -168,8 +169,18 @@ pub struct EngineState {
 }
 
 impl EngineState {
-    pub fn new(_web_data_dir: &Path) -> Self {
-        Self { rules: Rc::default(), message_handlers: HashMap::new(), processes: HashMap::new() }
+    pub fn new(_filter_cache_dir: &Path, sink: &EventSink) -> Self {
+        let rules = RuleState {
+            sink: sink.clone(),
+            current: RefCell::default(),
+            controllers: RefCell::default(),
+            generation: Cell::new(0),
+        };
+        Self {
+            rules: Rc::new(rules),
+            message_handlers: HashMap::new(),
+            processes: HashMap::new(),
+        }
     }
 
     pub fn attach(

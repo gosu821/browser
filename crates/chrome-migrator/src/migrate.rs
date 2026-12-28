@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use browser_store::{Settings, Store, Vault, now_ms};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     ChromeProfile, ImportedCookie, ImportedTab, Result, bookmarks, cookies,
@@ -13,7 +13,7 @@ use crate::{
     web_data,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Category {
     Bookmarks,
@@ -40,6 +40,7 @@ impl Category {
 }
 
 pub struct ImportOptions {
+    pub categories: Vec<Category>,
     pub extensions_dir: PathBuf,
     /// Nhân hiển thị tự chạy được tiện ích Chromium.
     pub native_extensions: bool,
@@ -102,7 +103,7 @@ impl From<usize> for Outcome {
     }
 }
 
-/// Chuyển toàn bộ dữ liệu của một hồ sơ Chrome.
+/// Chuyển dữ liệu của một hồ sơ Chrome.
 ///
 /// Mỗi loại dữ liệu nằm trong giao dịch riêng: một tệp hỏng hay bị khóa chỉ làm mất đúng loại
 /// đó, và lý do được ghi vào báo cáo. `on_progress` được gọi trước khi xử lý từng loại.
@@ -125,7 +126,7 @@ pub fn migrate(
         tabs: Vec::new(),
         cookies: Vec::new(),
     };
-    for category in Category::ALL {
+    for &category in &options.categories {
         on_progress(category);
         let result: Result<Outcome> = store.transaction(|store| {
             Ok(match category {
@@ -375,7 +376,11 @@ mod tests {
     fn run(root: &Path, store: &Store, vault: &Vault) -> ImportReport {
         let profile = find_profiles_in(root).remove(0);
         let options =
-            ImportOptions { extensions_dir: root.join("oxide/extensions"), native_extensions: false };
+            ImportOptions {
+            categories: Category::ALL.to_vec(),
+            extensions_dir: root.join("oxide/extensions"),
+            native_extensions: false,
+        };
         migrate(&profile, &options, store, vault, |_| {}).unwrap()
     }
 

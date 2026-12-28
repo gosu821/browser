@@ -146,8 +146,13 @@ impl Store {
         })
     }
 
+    /// Favicon cũng tiết lộ những trang đã xem, nên chỉ giữ lại của dấu trang.
     pub fn clear_history(&self) -> Result<()> {
-        self.connection.execute_batch("DELETE FROM history_visits; DELETE FROM history_urls;")?;
+        self.connection.execute_batch(
+            "DELETE FROM history_visits;
+             DELETE FROM history_urls;
+             DELETE FROM favicons WHERE page_url NOT IN (SELECT url FROM bookmarks WHERE url IS NOT NULL);",
+        )?;
         Ok(())
     }
 }
