@@ -16,6 +16,8 @@ if [[ "${1:-}" == --cef ]]; then
 fi
 cargo build --release --locked "${features[@]}"
 version=$(target/release/oxide --version | cut -d' ' -f2)
+# Bản glibc mới nhất mà tệp chạy cần; thiếu điều kiện này gói vẫn cài được trên máy quá cũ.
+glibc=$(objdump -T target/release/oxide | grep -oE 'GLIBC_2\.[0-9]+' | sort -uV | tail -n1 | cut -d_ -f2)
 architecture=$(dpkg --print-architecture)
 name="${package}_${version}_${architecture}"
 dist=target/dist
@@ -59,7 +61,7 @@ Version: $version
 Architecture: $architecture
 Maintainer: Oxide <noreply@localhost>
 Installed-Size: $(du -sk "$stage/usr" | cut -f1)
-Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libc6$extra
+Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libdbus-1-3, libc6 (>= $glibc)$extra
 Recommends: gstreamer1.0-plugins-good, gstreamer1.0-libav, gnome-keyring | kwalletmanager
 Provides: www-browser
 Conflicts: $other

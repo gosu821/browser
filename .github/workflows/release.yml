@@ -1,0 +1,204 @@
+name: Phát hành
+
+# Đẩy tag v*: biên dịch, kiểm thử, đóng gói rồi đăng lên tab Releases.
+# Chạy tay trên một nhánh: làm mọi bước trừ đăng; gói nằm trong Artifacts của lần chạy.
+# Chạy tay trên một tag: đăng lại bản của tag đó.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: 1.100.1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: Kiểm tra phiên bản
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 |
+              jq -er '.packages[] | select(.name == "browser-ui") | .version')
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "v$version" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME không khớp phiên bản $version trong Cargo.toml"
+              exit 1
+          fi
+          if [[ ! -f packaging/release-notes/$version.md ]]; then
+              echo "::error::Thiếu packaging/release-notes/$version.md"
+              exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    # Biên dịch trên Ubuntu 24.04 để gói không đòi glibc mới hơn của ubuntu-latest.
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-latest
+            container: ubuntu:24.04
+          - name: windows-x64
+            os: windows-latest
+            program: target/release/oxide.exe
+          - name: macos-arm64
+            os: macos-latest
+            program: target/dist/Oxide.app/Contents/MacOS/oxide
+          - name: macos-x64
+            os: macos-26-intel
+            program: target/dist/Oxide.app/Contents/MacOS/oxide
+    steps:
+      - name: Cài thư viện hệ thống
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+              build-essential ca-certificates curl git pkg-config \
+              libayatana-appindicator3-dev libdbus-1-dev libgtk-3-dev \
+              libwebkit2gtk-4.1-dev patchelf
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Cài Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+              curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs |
+                  sh -s -- -y --profile minimal --default-toolchain none
+              export PATH="$HOME/.cargo/bin:$PATH"
+              echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+
+      - name: Kiểm thử
+        timeout-minutes: 45
+        run: cargo test --workspace --locked --no-fail-fast
+
+      - name: Đóng gói cho Linux
+        if: runner.os == 'Linux'
+        run: packaging/linux/package.sh
+
+      - name: Đóng gói cho macOS
+        if: runner.os == 'macOS'
+        run: packaging/macos/package.sh
+
+      - name: Đóng gói cho Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/windows/package.ps1
+
+      - name: Cài thử gói .deb
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          apt-get install -y --no-install-recommends ./target/dist/oxide_*.deb
+          test "$(/usr/bin/oxide --version)" = "Oxide $VERSION"
+
+      # Mã cho Windows và macOS chưa được chạy tay: ít nhất phải mở được cửa sổ và tải xong một trang.
+      - name: Khởi động thử
+        if: runner.os != 'Linux'
+        timeout-minutes: 5
+        env:
+          PROGRAM: ${{ matrix.program }}
+          VERSION: ${{ needs.version.outputs.version }}
+          OXIDE_LOG: info
+        run: |
+          test "$("$PROGRAM" --version | tr -d '\r')" = "Oxide $VERSION"
+          export OXIDE_DATA_DIR="$RUNNER_TEMP/oxide-profile"
+          "$PROGRAM" https://example.com/ > oxide.log 2>&1 &
+          pid=$!
+          # Lượt truy cập chỉ được ghi khi nhân hiển thị báo đã tải xong trang.
+          loaded=
+          for _ in {1..45}; do
+              sleep 2
+              kill -0 "$pid" 2> /dev/null || break
+              if grep -qas 'https://example.com/' "$OXIDE_DATA_DIR"/profile.db*; then
+                  loaded=1
+                  break
+              fi
+          done
+          # Chờ thêm để bắt lỗi sập ngay sau khi tải xong.
+          sleep 5
+          cat oxide.log
+          if ! kill -0 "$pid" 2> /dev/null; then
+              echo '::error::Oxide tự thoát khi khởi động thử'
+              exit 1
+          fi
+          kill "$pid"
+          if [[ -z $loaded ]]; then
+              echo '::error::Oxide không tải xong trang nào trong 90 giây'
+              exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oxide-${{ matrix.name }}
+          path: |
+            target/dist/*.deb
+            target/dist/*.tar.gz
+            target/dist/*.dmg
+            target/dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    name: Đăng lên Releases
+    if: github.ref_type == 'tag'
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: oxide-*
+          path: dist
+          merge-multiple: true
+      - name: Tạo SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          # 2 gói Linux, 2 bản macOS, 1 bản Windows.
+          files=(*)
+          test "${#files[@]}" -eq 5
+          sha256sum -- "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Oxide ${{ needs.version.outputs.version }}
+          body_path: packaging/release-notes/${{ needs.version.outputs.version }}.md
+          files: dist/*
+          fail_on_unmatched_files: true
