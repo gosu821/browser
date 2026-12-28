@@ -32,6 +32,9 @@ use app::{App, UserEvent};
 use args::{Action, Options};
 
 fn main() -> anyhow::Result<()> {
+    if let Some(code) = browser_engine::run_subprocess() {
+        std::process::exit(code);
+    }
     let options = match args::parse(env::args().skip(1), env::var(args::ENGINE_VARIABLE).ok())? {
         Action::Run(options) => options,
         Action::ShowHelp => {

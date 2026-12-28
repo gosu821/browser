@@ -2,10 +2,10 @@ use std::{collections::HashMap, rc::Rc};
 
 use wry::{NewWindowResponse, PageLoadEvent, WebView};
 
-use super::{WebViewHost, platform, scripts};
+use super::{WebViewHost, platform};
 use crate::{
     Bounds, ContentBlocker, DownloadPolicy, EngineError, EngineEvent, EngineKind, EventSink,
-    NavigationState, PageState, UserScript, ViewId, ViewOptions, WebEngineTrait,
+    NavigationState, PageState, UserScript, ViewId, ViewOptions, WebEngineTrait, scripts,
 };
 
 pub struct WryEngine {

@@ -142,9 +142,10 @@ impl Browser {
         }
         let lists = FilterLists::new(&self.profile.paths.filter_lists());
         let exceptions = self.settings.ad_block_exceptions.clone();
+        let format = RuleFormat::for_engine(self.engine.kind());
         let sink = self.sink.clone();
         self.spawn_blocking(move || {
-            let rules = BlockRules::load(&lists, &exceptions, RuleFormat::for_platform());
+            let rules = BlockRules::load(&lists, &exceptions, format);
             sink(CoreEvent::BlockRulesReady(Box::new(rules)));
         });
     }

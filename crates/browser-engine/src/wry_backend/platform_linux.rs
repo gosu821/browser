@@ -93,6 +93,9 @@ impl Container {
 
     pub fn raise(&self, _window: &Window, webview: &WebView) -> Result<(), EngineError> {
         if let Some(window) = webview.webview().window() {
+            // Trang CEF là cửa sổ X11 thật, nên chỉ một cửa sổ X11 khác mới nằm trên nó được.
+            #[cfg(feature = "cef")]
+            window.ensure_native();
             window.raise();
         }
         Ok(())

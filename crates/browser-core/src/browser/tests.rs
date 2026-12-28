@@ -7,8 +7,7 @@ use std::{
 };
 
 use browser_engine::{
-    ContentBlocker, DownloadRequest, EngineError, NavigationState, PageState, UserScript,
-    ViewOptions,
+    ContentBlocker, DownloadRequest, NavigationState, PageState, UserScript, ViewOptions,
 };
 use browser_store::{DownloadState, NewLogin};
 use tempfile::TempDir;

@@ -6,6 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Nhân Chromium nhúng. Lần biên dịch đầu tải gói nhị phân CEF (vài trăm MB).
+cef = ["dep:cef", "dep:gdkx11", "dep:x11-dl"]
+# Chỉ kiểm tra kiểu cho mã CEF mà không tải gói nhị phân; không liên kết được.
+cef-check = ["cef", "cef/dox"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
@@ -15,16 +21,22 @@ tracing.workspace = true
 url.workspace = true
 wry.workspace = true
 
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+cef = { version = "158.1", default-features = false, optional = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
+gdkx11 = { version = "0.19", optional = true }
 gtk = "0.19"
 libc = "0.2"
 webkit2gtk = { version = "3", features = ["v2_40"] }
+x11-dl = { version = "2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_Com",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }

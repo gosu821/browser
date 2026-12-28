@@ -3,7 +3,6 @@
 mod cookies;
 mod engine;
 mod host;
-mod scripts;
 
 #[cfg_attr(target_os = "linux", path = "platform_linux.rs")]
 #[cfg_attr(windows, path = "platform_windows.rs")]

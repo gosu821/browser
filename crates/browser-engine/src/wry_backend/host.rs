@@ -52,6 +52,11 @@ impl WebViewHost {
         &self.window
     }
 
+    #[cfg(all(feature = "cef", any(target_os = "linux", windows)))]
+    pub(crate) fn options(&self) -> &HostOptions {
+        &self.options
+    }
+
     pub fn filter_cache_dir(&self) -> &Path {
         &self.options.filter_cache_dir
     }

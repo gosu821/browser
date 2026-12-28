@@ -174,6 +174,8 @@ pub enum EngineEvent {
         world: String,
         body: String,
     },
+    /// Nhân hiển thị cần chạy một lượt trên luồng chính.
+    WorkScheduled,
     DownloadFinished {
         url: String,
         path: Option<PathBuf>,
@@ -224,6 +226,15 @@ pub trait WebEngineTrait {
     /// Giá trị header `Cookie` mà trang sẽ gửi tới `url`.
     fn cookie_header(&self, view: ViewId, url: &str) -> Result<Option<String>, EngineError>;
     fn user_agent(&self) -> Option<String>;
+
+    /// Ghi một cookie vào kho của nhân hiển thị. `None` nghĩa là nhân này dùng chung kho
+    /// cookie với thanh công cụ, hãy ghi qua đó.
+    fn import_cookie(&mut self, _cookie: &EngineCookie) -> Option<Result<(), EngineError>> {
+        None
+    }
+
+    /// Xử lý việc mà nhân hiển thị đã xin bằng [`EngineEvent::WorkScheduled`].
+    fn run_scheduled_work(&mut self) {}
 
     /// PID của tiến trình hiển thị trang, `None` nếu nền tảng chưa xác định được chắc chắn.
     fn process_id(&self, view: ViewId) -> Option<u32>;

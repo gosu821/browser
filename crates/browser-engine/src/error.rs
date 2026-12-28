@@ -20,6 +20,9 @@ pub enum EngineError {
     #[error("nhân hiển thị báo lỗi: {0}")]
     Backend(String),
 
+    #[error("nhân CEF không khởi động được: {0}")]
+    CefStartup(&'static str),
+
     #[cfg(windows)]
     #[error("lỗi WebView2: {0}")]
     WebView2(#[from] windows::core::Error),

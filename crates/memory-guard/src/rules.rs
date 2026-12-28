@@ -1,4 +1,4 @@
-use std::{collections::HashSet, fmt::Write, rc::Rc, sync::Arc};
+use std::{collections::HashSet, fmt::Write, sync::Arc};
 
 use adblock::{
     Engine,
@@ -6,7 +6,7 @@ use adblock::{
     lists::{FilterSet, ParseOptions},
     request::Request,
 };
-use browser_engine::{ContentBlocker, ResourceRequest};
+use browser_engine::{ContentBlocker, EngineKind, ResourceRequest};
 use sha2::{Digest, Sha256};
 
 use crate::FilterLists;
@@ -14,15 +14,15 @@ use crate::FilterLists;
 /// Dạng luật mà nhân hiển thị của nền tảng dùng được; dựng cả hai sẽ tốn RAM vô ích.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleFormat {
-    /// Hỏi từng yêu cầu mạng (WebView2).
+    /// Hỏi từng yêu cầu mạng (WebView2, CEF).
     PerRequest,
     /// JSON để WebKit tự biên dịch và áp dụng.
     WebKit,
 }
 
 impl RuleFormat {
-    pub fn for_platform() -> Self {
-        if cfg!(windows) {
+    pub fn for_engine(kind: EngineKind) -> Self {
+        if cfg!(windows) || kind == EngineKind::Cef {
             Self::PerRequest
         } else {
             Self::WebKit
@@ -106,7 +106,7 @@ impl BlockRules {
         let revision = self.revision.clone();
         let (lists, exceptions) = (self.lists.clone(), self.exceptions.clone());
         ContentBlocker {
-            should_block: Rc::new(move |request| self.should_block(request)),
+            should_block: Arc::new(move |request| self.should_block(request)),
             webkit_rules: Arc::new(move || webkit_rules(lists.load(), &exceptions)),
             revision,
         }

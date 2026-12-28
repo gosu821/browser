@@ -1,4 +1,4 @@
-use std::{rc::Rc, sync::Arc};
+use std::sync::Arc;
 
 /// Loại tài nguyên trang web đang xin tải, theo cách gọi của bộ lọc quảng cáo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,15 +40,18 @@ pub struct ResourceRequest<'a> {
     pub kind: ResourceKind,
 }
 
+/// Trả lời có chặn một yêu cầu mạng hay không. CEF hỏi từ luồng mạng của nó.
+pub type ShouldBlock = Arc<dyn Fn(&ResourceRequest<'_>) -> bool + Send + Sync>;
+
 /// Bộ chặn nội dung ở tầng mạng, dưới hai dạng tương đương của cùng một tập luật.
 ///
-/// - WebView2 cho phép hỏi từng yêu cầu mạng: backend gọi `should_block`.
+/// - WebView2 và CEF cho phép hỏi từng yêu cầu mạng: backend gọi `should_block`.
 /// - WebKit (Linux, macOS) không cho chặn từng yêu cầu từ tiến trình cha, nhưng nhận một
 ///   tập luật rồi tự biên dịch và áp dụng ngay trong tiến trình mạng: backend dùng
 ///   `webkit_rules`.
 #[derive(Clone)]
 pub struct ContentBlocker {
-    pub should_block: Rc<dyn Fn(&ResourceRequest<'_>) -> bool>,
+    pub should_block: ShouldBlock,
     /// Sinh JSON theo định dạng "content blocker" của WebKit. Tốn nhiều RAM nên chỉ được gọi
     /// khi WebKit chưa có bản biên dịch sẵn của `revision` trên đĩa.
     pub webkit_rules: Arc<dyn Fn() -> String + Send + Sync>,

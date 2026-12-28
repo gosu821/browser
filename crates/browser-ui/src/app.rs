@@ -11,7 +11,7 @@ use browser_core::{
     Profile, command_for,
 };
 use browser_engine::{
-    Bounds, EngineCookie, EngineKind, EventSink, KeyChord, create_engine,
+    Bounds, EngineCookie, EngineEvent, EngineKind, EventSink, KeyChord, create_engine,
     wry_backend::{HostOptions, WebViewHost},
 };
 use muda::MenuId;
@@ -180,7 +180,11 @@ impl App {
     }
 
     pub fn handle(&mut self, event: UserEvent) {
-        self.dirty = true;
+        // CEF xin chạy hàng chục lần mỗi giây; bản thân việc đó không đổi gì trên giao diện.
+        self.dirty |= !matches!(
+            event,
+            UserEvent::Core(CoreEvent::Engine(EngineEvent::WorkScheduled))
+        );
         match event {
             UserEvent::Core(event) => self.browser.handle(event),
             UserEvent::Execute(command) => self.browser.execute(command),
@@ -333,7 +337,11 @@ impl App {
 
     fn import_cookies(&mut self) {
         for cookie in self.cookies.drain(..COOKIE_BATCH.min(self.cookies.len())) {
-            if let Err(error) = self.host.import_cookie(self.interface.webview(), &cookie) {
+            let imported = self
+                .browser
+                .import_cookie(&cookie)
+                .unwrap_or_else(|| self.host.import_cookie(self.interface.webview(), &cookie));
+            if let Err(error) = imported {
                 tracing::debug!(%error, domain = cookie.domain, "cookie bị từ chối");
                 self.failed_cookies += 1;
             }

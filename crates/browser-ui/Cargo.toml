@@ -10,6 +10,10 @@ publish.workspace = true
 name = "oxide"
 path = "src/main.rs"
 
+[features]
+cef = ["browser-engine/cef"]
+cef-check = ["cef", "browser-engine/cef-check"]
+
 [dependencies]
 anyhow.workspace = true
 browser-core.workspace = true

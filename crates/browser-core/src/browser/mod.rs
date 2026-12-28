@@ -12,7 +12,9 @@ mod tests;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use browser_engine::{Bounds, EngineEvent, EngineKind, ViewId, WebEngineTrait};
+use browser_engine::{
+    Bounds, EngineCookie, EngineError, EngineEvent, EngineKind, ViewId, WebEngineTrait,
+};
 use browser_store::{Bookmark, DownloadRecord, Settings, now_ms};
 use serde::Serialize;
 use tokio::{runtime::Runtime, time};
@@ -462,6 +464,10 @@ impl Browser {
                 }
                 Ok(())
             }
+            EngineEvent::WorkScheduled => {
+                self.engine.run_scheduled_work();
+                Ok(())
+            }
             EngineEvent::ContentBlockerReady => match self.reload_when_filtered.take() {
                 Some(tab) => self.reload(Some(tab), false),
                 None => Ok(()),
@@ -510,6 +516,14 @@ impl Browser {
 
     fn toast(&mut self, message: impl Into<String>) {
         self.effects.push(Effect::Toast(message.into()));
+    }
+
+    /// Xem [`browser_engine::WebEngineTrait::import_cookie`].
+    pub fn import_cookie(
+        &mut self,
+        cookie: &EngineCookie,
+    ) -> Option<std::result::Result<(), EngineError>> {
+        self.engine.import_cookie(cookie)
     }
 
     pub fn is_incognito(&self) -> bool {
