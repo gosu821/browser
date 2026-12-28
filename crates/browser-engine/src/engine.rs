@@ -212,6 +212,11 @@ pub trait WebEngineTrait {
     fn run_script(&mut self, view: ViewId, script: &str) -> Result<(), EngineError>;
 
     fn set_bounds(&mut self, view: ViewId, bounds: Bounds) -> Result<(), EngineError>;
+    /// Giao diện đang vẽ đè lên `height` pixel đầu tiên của các trang. Chỉ nhân nào không xếp
+    /// chồng được với WebView của giao diện mới cần chừa chỗ.
+    fn set_covered(&mut self, _height: f64) -> Result<(), EngineError> {
+        Ok(())
+    }
     fn set_visible(&mut self, view: ViewId, visible: bool) -> Result<(), EngineError>;
     fn focus(&mut self, view: ViewId) -> Result<(), EngineError>;
     fn set_zoom(&mut self, view: ViewId, factor: f64) -> Result<(), EngineError>;

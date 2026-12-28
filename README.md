@@ -107,10 +107,10 @@ target/release/oxide --engine cef
 ```
 
 - Lần biên dịch đầu tải Chromium (vài trăm MB) từ `cef-builds.spotifycdn.com`, cần thêm CMake và Ninja.
-- Khi phát hành phải để các tệp của CEF (`libcef`, `*.pak`, `icudtl.dat`, `locales/`…) cạnh tệp chạy.
+- Khi phát hành phải để các tệp của CEF (`libcef`, `*.pak`, `icudtl.dat`, `locales/`…) cạnh tệp chạy. Trên Linux, `packaging/linux/package.sh --cef` lo việc này và tạo gói `oxide-cef` (khoảng 125 MB).
 - Hỗ trợ Windows và Linux trên X11; với Wayland hãy đặt `GDK_BACKEND=x11`. Không hỗ trợ macOS.
 - Thay đổi về tiện ích có hiệu lực sau khi khởi động lại.
-- Sandbox của Chromium đang tắt, và CEF tốn RAM hơn nhân mặc định.
+- Sandbox của Chromium đang tắt, và CEF tốn RAM hơn nhiều: khoảng 450 MB khi mở một trang đơn giản, so với khoảng 125 MB của nhân mặc định.
 
 `cargo check --features cef-check` kiểm tra phần này mà không cần tải Chromium.
 
@@ -154,7 +154,7 @@ cargo clippy --workspace --all-targets
 ## Giới hạn hiện tại
 
 - Chỉ bản Linux đã được chạy thử thật. Bản Windows và macOS mới qua kiểm tra biên dịch.
-- Nhân CEF mới qua kiểm tra biên dịch, chưa chạy thử với Chromium thật.
+- Nhân CEF đã chạy thử trên Linux (X11). Bản CEF cho Windows mới qua kiểm tra kiểu.
 - Thẻ ngủ đông mất lịch sử lùi/tiến.
 - Cửa sổ bật lên (ví dụ đăng nhập qua Google) mở thành thẻ mới, nên trang nào cần liên lạc ngược với cửa sổ mẹ sẽ không hoàn tất được.
 - Mỗi hồ sơ chỉ có một cửa sổ thường.

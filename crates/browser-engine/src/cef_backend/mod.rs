@@ -11,15 +11,22 @@
 mod app;
 mod client;
 mod cookies;
+#[cfg(target_os = "linux")]
+mod main_loop;
 mod pump;
 
 #[cfg_attr(target_os = "linux", path = "window_linux.rs")]
 #[cfg_attr(windows, path = "window_windows.rs")]
 mod window;
 
+#[cfg(target_os = "linux")]
+#[path = "keyboard_linux.rs"]
+mod keyboard;
+
 use std::{
     cell::RefCell,
     collections::HashMap,
+    fs, io,
     path::Path,
     ptr,
     rc::Rc,
@@ -29,9 +36,9 @@ use std::{
 
 use cef::{
     Browser, BrowserHost, BrowserSettings, CefString, ImplBrowser, ImplBrowserHost,
-    ImplCookieManager, ImplFrame, Rect, RuntimeStyle, Settings, WindowInfo, args::Args,
-    browser_host_create_browser_sync, cookie_manager_get_global_manager, do_message_loop_work,
-    execute_process, initialize, shutdown,
+    ImplCookieManager, ImplFrame, ImplPreferenceManager, ImplValue, Rect, RuntimeStyle, Settings,
+    WindowInfo, args::Args, browser_host_create_browser_sync, cookie_manager_get_global_manager,
+    do_message_loop_work, execute_process, initialize, shutdown, value_create,
 };
 use serde_json::json;
 
@@ -52,6 +59,7 @@ const COOKIE_WAIT: Duration = Duration::from_millis(500);
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 const TURN: Duration = Duration::from_millis(2);
 
+type WindowHandle = cef::sys::cef_window_handle_t;
 type BlockerSlot = Arc<RwLock<Option<ShouldBlock>>>;
 /// Các trang CEF chưa đóng xong, kể cả những trang ta đã bỏ.
 type OpenBrowsers = Rc<RefCell<usize>>;
@@ -75,6 +83,8 @@ fn check_api_version() {
 
 struct View {
     browser: Browser,
+    frame: WindowHandle,
+    bounds: Bounds,
     state: Arc<ViewState>,
 }
 
@@ -92,7 +102,8 @@ pub struct CefEngine {
     blocker: BlockerSlot,
     views: HashMap<ViewId, View>,
     /// Giữ mọi trạng thái cho tới khi CEF buông chúng, để chúng luôn bị hủy ở luồng này.
-    states: Vec<Arc<ViewState>>,
+    states: Vec<(Arc<ViewState>, WindowHandle)>,
+    covered: f64,
     next_id: u64,
     user_agent: Rc<RefCell<Option<String>>>,
     open: OpenBrowsers,
@@ -106,7 +117,7 @@ impl CefEngine {
         sink: EventSink,
         downloads: DownloadPolicy,
     ) -> Result<Self, EngineError> {
-        let parent = ParentWindow::of(host.window())?;
+        let parent = ParentWindow::of(&host)?;
         let options = host.options();
         let extensions = options
             .extensions_dir
@@ -117,11 +128,13 @@ impl CefEngine {
         let pump = Pump::start(sink.clone());
 
         let root = options.web_data_dir.join("cef");
+        let profile = root.join("Default");
+        forget_session(&profile);
         // Không có `cache_path` thì CEF giữ cookie và bộ đệm trong RAM.
         let cache = if options.incognito {
             CefString::default()
         } else {
-            path_string(&root.join("Default"))
+            path_string(&profile)
         };
         let settings = Settings {
             // Sandbox của Linux cần một tệp setuid, của Windows cần liên kết thêm một thư viện
@@ -137,6 +150,8 @@ impl CefEngine {
             ..Settings::default()
         };
         let args = Args::new();
+        #[cfg(target_os = "linux")]
+        let sources = main_loop::NewSources::watch();
         let started = initialize(
             Some(args.as_main_args()),
             Some(&settings),
@@ -146,6 +161,8 @@ impl CefEngine {
         if started != 1 {
             return Err(EngineError::CefStartup("xem cef.log trong thư mục hồ sơ"));
         }
+        #[cfg(target_os = "linux")]
+        sources.remove_restless();
         Ok(Self {
             host,
             parent,
@@ -154,6 +171,7 @@ impl CefEngine {
             blocker: BlockerSlot::default(),
             views: HashMap::new(),
             states: Vec::new(),
+            covered: 0.0,
             next_id: 1,
             user_agent: Rc::default(),
             open: OpenBrowsers::default(),
@@ -171,7 +189,24 @@ impl CefEngine {
     }
 
     fn release_states(&mut self) {
-        self.states.retain(|state| Arc::strong_count(state) > 1);
+        self.states.retain(|(state, frame)| {
+            let in_use = Arc::strong_count(state) > 1;
+            if !in_use {
+                self.parent.destroy_frame(*frame);
+            }
+            in_use
+        });
+    }
+
+    fn place(&self, id: ViewId) -> Result<(), EngineError> {
+        let view = self.view(id)?;
+        self.parent.place(
+            view.frame,
+            view.host(id)?.window_handle(),
+            &self.parent.to_physical(view.bounds),
+            (self.covered * self.parent.scale_factor()).round() as i32,
+        );
+        Ok(())
     }
 
     /// Chạy CEF tại chỗ cho tới khi `done` hoặc hết giờ.
@@ -205,7 +240,6 @@ impl WebEngineTrait for CefEngine {
     fn create_view(&mut self, options: ViewOptions) -> Result<ViewId, EngineError> {
         let id = ViewId(self.next_id);
         self.next_id += 1;
-        self.release_states();
         #[expect(
             clippy::arc_with_non_send_sync,
             reason = "CEF đếm tham chiếu từ nhiều luồng, còn nội dung chỉ dùng ở luồng chính"
@@ -219,12 +253,14 @@ impl WebEngineTrait for CefEngine {
             self.user_agent.clone(),
             self.open.clone(),
         ));
-        self.states.push(state.clone());
-        let bounds = self.parent.to_physical(options.bounds);
+        let (frame, page) = self
+            .parent
+            .create_frame(&self.parent.to_physical(options.bounds));
+        self.states.push((state.clone(), frame));
         let window_info = WindowInfo {
             // Chỉ kiểu Chrome mới có hệ thống tiện ích.
             runtime_style: RuntimeStyle::CHROME,
-            ..WindowInfo::default().set_as_child(self.parent.handle(), &bounds)
+            ..WindowInfo::default().set_as_child(frame, &page)
         };
         // Mở trang trống trước để cài script nền xong rồi mới tải trang thật.
         let browser = browser_host_create_browser_sync(
@@ -236,10 +272,17 @@ impl WebEngineTrait for CefEngine {
             None,
         )
         .ok_or_else(|| EngineError::Backend("CEF không tạo được trang".into()))?;
-        let view = View { browser, state };
+        let view = View {
+            browser,
+            frame,
+            bounds: options.bounds,
+            state,
+        };
         let host = view.host(id)?;
         view.state.attach_devtools(&host);
-        self.parent.set_visible(host.window_handle(), false);
+        disable_duplicate_features(&host);
+        self.parent.add_page(frame, host.window_handle());
+        self.parent.set_visible(frame, host.window_handle(), false);
         self.views.insert(id, view);
         if options.zoom != 1.0 {
             self.set_zoom(id, options.zoom)?;
@@ -254,8 +297,11 @@ impl WebEngineTrait for CefEngine {
             .remove(&view)
             .ok_or(EngineError::UnknownView(view))?;
         removed.state.detach();
+        let host = removed.host(view)?;
+        self.parent
+            .set_visible(removed.frame, host.window_handle(), false);
         // `1`: không cho trang hỏi lại bằng `beforeunload`.
-        removed.host(view)?.close_browser(1);
+        host.close_browser(1);
         Ok(())
     }
 
@@ -328,20 +374,29 @@ impl WebEngineTrait for CefEngine {
     }
 
     fn set_bounds(&mut self, view: ViewId, bounds: Bounds) -> Result<(), EngineError> {
-        let handle = self.view_host(view)?.window_handle();
-        self.parent
-            .move_resize(handle, &self.parent.to_physical(bounds));
-        Ok(())
+        self.views
+            .get_mut(&view)
+            .ok_or(EngineError::UnknownView(view))?
+            .bounds = bounds;
+        self.place(view)
+    }
+
+    fn set_covered(&mut self, height: f64) -> Result<(), EngineError> {
+        self.covered = height;
+        self.views.keys().try_for_each(|view| self.place(*view))
     }
 
     fn set_visible(&mut self, view: ViewId, visible: bool) -> Result<(), EngineError> {
-        let handle = self.view_host(view)?.window_handle();
-        self.parent.set_visible(handle, visible);
+        let page = self.view_host(view)?.window_handle();
+        self.parent
+            .set_visible(self.view(view)?.frame, page, visible);
         Ok(())
     }
 
     fn focus(&mut self, view: ViewId) -> Result<(), EngineError> {
-        self.view_host(view)?.set_focus(1);
+        let host = self.view_host(view)?;
+        host.set_focus(1);
+        self.parent.focus(host.window_handle());
         Ok(())
     }
 
@@ -417,6 +472,7 @@ impl WebEngineTrait for CefEngine {
     fn run_scheduled_work(&mut self) {
         self.pump.begin_turn();
         do_message_loop_work();
+        self.release_states();
     }
 
     /// CEF không cho biết trang nào thuộc tiến trình nào.
@@ -441,6 +497,41 @@ impl Drop for CefEngine {
         } else {
             tracing::warn!("còn trang CEF chưa đóng xong, bỏ qua bước dọn dẹp của CEF");
         }
+    }
+}
+
+/// Oxide có trình quản lý mật khẩu và tự động điền riêng; không để Chromium hỏi chồng lên.
+///
+/// Phải đợi tới khi có trang đầu tiên: trước đó hồ sơ của Chromium chưa mở xong.
+fn disable_duplicate_features(host: &BrowserHost) {
+    let Some(context) = host.request_context() else {
+        return;
+    };
+    for name in [
+        "credentials_enable_service",
+        "autofill.profile_enabled",
+        "autofill.credit_card_enabled",
+    ] {
+        let mut off = value_create();
+        if let Some(off) = &off {
+            off.set_bool(0);
+        }
+        // Chuỗi mặc định là con trỏ rỗng và làm CEF từ chối cả lời gọi.
+        let mut error = CefString::from("");
+        if context.set_preference(Some(&name.into()), off.as_mut(), Some(&mut error)) != 1 {
+            tracing::warn!(name, %error, "Chromium từ chối đổi cài đặt");
+        }
+    }
+}
+
+/// Phiên do Oxide tự khôi phục. Nếu còn phiên riêng của Chromium thì sau một lần tắt đột ngột,
+/// nó sẽ mở lại các trang cũ trong những cửa sổ nằm ngoài Oxide.
+fn forget_session(profile: &Path) {
+    let sessions = profile.join("Sessions");
+    if let Err(error) = fs::remove_dir_all(&sessions)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(%error, path = %sessions.display(), "không xóa được phiên cũ của Chromium");
     }
 }
 

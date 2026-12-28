@@ -11,8 +11,13 @@ use cef::{
 
 use super::pump::Scheduler;
 
-/// Chromium 137 trở đi mặc định bỏ qua `--load-extension`.
-const DISABLED_FEATURES: &str = "DisableLoadExtensionCommandLineSwitch";
+const DISABLED_FEATURES: [&str; 2] = [
+    // Chromium 137 trở đi mặc định bỏ qua `--load-extension`.
+    "DisableLoadExtensionCommandLineSwitch",
+    // Lớp phủ cho trợ lý AI của Chrome đòi trang phải thuộc một thẻ của Chrome; với trang
+    // nhúng vào cửa sổ khác, CEF 158 sập ngay khi tạo trang.
+    "GlicActorUi",
+];
 
 wrap_browser_process_handler! {
     struct ProcessHandler {
@@ -48,8 +53,15 @@ wrap_app! {
                 // Trang phải nằm trong cửa sổ X11 của ta kể cả khi phiên làm việc là Wayland.
                 set("ozone-platform", "x11");
             }
+            // Tham số ghi sau thay hẳn tham số trước, nên phải giữ lại phần CEF đã đặt.
+            let mut disabled = DISABLED_FEATURES.join(",");
+            let preset = command_line.switch_value(Some(&"disable-features".into()));
+            let preset = CefString::from(&preset).to_string();
+            if !preset.is_empty() {
+                disabled = format!("{preset},{disabled}");
+            }
+            set("disable-features", &disabled);
             if let Some(list) = extension_list(&self.extensions) {
-                set("disable-features", DISABLED_FEATURES);
                 set("load-extension", &list);
             }
         }

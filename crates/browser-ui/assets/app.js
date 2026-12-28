@@ -391,6 +391,7 @@
   $('menu').addEventListener('click', () => openMenu({ type: 'main' }, ...below($('menu'))));
 
   let addressTab = null;
+  let addressUrl = '';
   const renderToolbar = () => {
     const page = state.page;
     if (!page) return;
@@ -403,12 +404,15 @@
     $('reload').setAttribute('aria-label', reloadName);
     $('reload').disabled = !web;
 
-    // Không ghi đè những gì người dùng đang gõ, trừ khi họ đã sang thẻ khác.
-    if (addressTab !== state.tabs.active) {
-      addressTab = state.tabs.active;
+    // Không ghi đè những gì người dùng đang gõ, trừ khi họ đã sang thẻ khác, hoặc bỏ dở việc
+    // gõ rồi trang chuyển sang địa chỉ mới.
+    const leftBehind = addressUrl !== page.url && document.activeElement !== address;
+    if (addressTab !== state.tabs.active || leftBehind) {
       edited = false;
       closeSuggestions();
     }
+    addressTab = state.tabs.active;
+    addressUrl = page.url;
     if (!edited) {
       const shown = shownAddress();
       if (address.value !== shown) address.value = shown;

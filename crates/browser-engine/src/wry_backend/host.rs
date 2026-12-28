@@ -57,6 +57,12 @@ impl WebViewHost {
         &self.options
     }
 
+    /// Gọi `callback` mỗi khi một WebView của cửa sổ nhận bàn phím.
+    #[cfg(all(feature = "cef", target_os = "linux"))]
+    pub(crate) fn on_webview_focus(&self, callback: impl Fn() + 'static) {
+        self.container.on_webview_focus(Box::new(callback));
+    }
+
     pub fn filter_cache_dir(&self) -> &Path {
         &self.options.filter_cache_dir
     }

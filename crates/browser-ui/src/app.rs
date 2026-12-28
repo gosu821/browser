@@ -284,6 +284,7 @@ impl App {
         if self.layout != layout {
             self.layout = layout;
             self.browser.set_content_bounds(layout.page);
+            self.browser.set_content_covered(layout.covered());
             if let Err(error) = self.interface.set_bounds(layout.interface) {
                 tracing::warn!(%error, "không đổi được kích thước giao diện");
             }

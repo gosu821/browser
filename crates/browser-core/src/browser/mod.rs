@@ -575,6 +575,13 @@ impl Browser {
         }
     }
 
+    /// Xem [`browser_engine::WebEngineTrait::set_covered`].
+    pub fn set_content_covered(&mut self, height: f64) {
+        if let Err(error) = self.engine.set_covered(height) {
+            tracing::warn!(%error, "không chừa được chỗ cho giao diện");
+        }
+    }
+
     /// Trả bàn phím cho trang web. `false` nếu tab hiện tại do giao diện vẽ.
     pub fn focus_page(&mut self) -> bool {
         self.active_view()

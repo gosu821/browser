@@ -40,7 +40,12 @@ const COMPILED_FILTER_PREFIX: &str = "ContentRuleList-";
 
 pub struct Container {
     fixed: gtk::Fixed,
+    #[cfg(feature = "cef")]
+    focus_listener: FocusListener,
 }
+
+#[cfg(feature = "cef")]
+type FocusListener = Rc<RefCell<Option<Box<dyn Fn()>>>>;
 
 impl Container {
     pub fn attach(window: &Window, options: &HostOptions) -> Result<Self, EngineError> {
@@ -65,7 +70,11 @@ impl Container {
                 _ => glib::Propagation::Proceed,
             });
         repaint_when_uncovered(window.gtk_window());
-        Ok(Self { fixed })
+        Ok(Self {
+            fixed,
+            #[cfg(feature = "cef")]
+            focus_listener: FocusListener::default(),
+        })
     }
 
     pub fn build(
@@ -80,7 +89,21 @@ impl Container {
             // ngay thay vì nằm chờ tái sử dụng.
             context.set_cache_model(CacheModel::DocumentBrowser);
         }
+        #[cfg(feature = "cef")]
+        {
+            let listener = self.focus_listener.clone();
+            webview.webview().connect_grab_focus(move |_| {
+                if let Some(listener) = &*listener.borrow() {
+                    listener();
+                }
+            });
+        }
         Ok(webview)
+    }
+
+    #[cfg(feature = "cef")]
+    pub fn on_webview_focus(&self, callback: Box<dyn Fn()>) {
+        *self.focus_listener.borrow_mut() = Some(callback);
     }
 
     /// Vẽ bằng CPU: giao diện chỉ gồm chữ và vài hình phẳng, không đáng để tiến trình của nó
@@ -93,9 +116,6 @@ impl Container {
 
     pub fn raise(&self, _window: &Window, webview: &WebView) -> Result<(), EngineError> {
         if let Some(window) = webview.webview().window() {
-            // Trang CEF là cửa sổ X11 thật, nên chỉ một cửa sổ X11 khác mới nằm trên nó được.
-            #[cfg(feature = "cef")]
-            window.ensure_native();
             window.raise();
         }
         Ok(())

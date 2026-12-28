@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 # Nhân Chromium nhúng. Lần biên dịch đầu tải gói nhị phân CEF (vài trăm MB).
-cef = ["dep:cef", "dep:gdkx11", "dep:x11-dl"]
+cef = ["dep:cef", "dep:gdkx11", "dep:glib-unix", "dep:x11-dl"]
 # Chỉ kiểm tra kiểu cho mã CEF mà không tải gói nhị phân; không liên kết được.
 cef-check = ["cef", "cef/dox"]
 
@@ -26,6 +26,7 @@ cef = { version = "158.1", default-features = false, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gdkx11 = { version = "0.19", optional = true }
+glib-unix = { version = "0.22", optional = true }
 gtk = "0.19"
 libc = "0.2"
 webkit2gtk = { version = "3", features = ["v2_40"] }

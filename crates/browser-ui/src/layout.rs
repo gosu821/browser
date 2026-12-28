@@ -13,6 +13,15 @@ pub struct Layout {
     pub page: Bounds,
 }
 
+impl Layout {
+    /// Chiều cao phần đầu trang đang bị giao diện vẽ đè lên.
+    pub fn covered(&self) -> f64 {
+        self.interface.map_or(0.0, |interface| {
+            (interface.y + interface.height - self.page.y).clamp(0.0, self.page.height)
+        })
+    }
+}
+
 pub struct LayoutInput {
     pub width: f64,
     pub height: f64,
@@ -92,6 +101,8 @@ mod tests {
         });
         assert_eq!(layout.interface.unwrap().height, 400.0);
         assert_eq!(layout.page, compute(&WINDOW).page);
+        assert_eq!(layout.covered(), 400.0 - layout.page.y);
+        assert_eq!(compute(&WINDOW).covered(), 0.0);
     }
 
     #[test]
@@ -101,6 +112,7 @@ mod tests {
             ..WINDOW
         });
         assert_eq!(layout.interface, None);
+        assert_eq!(layout.covered(), 0.0);
         assert_eq!(layout.page.height, 700.0);
     }
 
