@@ -6,7 +6,7 @@ Trình duyệt web viết bằng Rust, ưu tiên ít RAM và chuyển dữ liệ
 
 @AGENTS.md
 
-Mọi yêu cầu thêm tính năng, refactor hoặc sửa lỗi trong repo này phải chạy qua chuỗi 5 subagent trong `.claude/agents/`: `planner` → `searcher` → `editor` → `tester` → `reviewer`. Không bỏ bước, không đảo thứ tự. `/pipeline <yêu cầu>` chạy sẵn chuỗi này.
+Đánh giá quy mô tác vụ theo "Routing Gate" trong `AGENTS.md` rồi mới gọi subagent trong `.claude/agents/`: việc nhỏ xử lý trực tiếp hoặc `editor` → `tester`; việc vừa thêm `searcher`; việc lớn, phức tạp, liên quan bảo mật hoặc `/pipeline <yêu cầu>` chạy đủ `searcher` → `planner` → `editor` → `tester` → `reviewer`.
 
 ## Cấu trúc workspace
 
