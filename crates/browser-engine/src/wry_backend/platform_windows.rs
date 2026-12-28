@@ -396,6 +396,52 @@ fn resource_kind(context: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> ResourceKind {
     }
 }
 
+/// Ghi PID của một tiến trình vẽ trang vào những view có khung chính nằm trong nó.
+///
+/// # Safety
+///
+/// Chỉ được gọi trên luồng UI, từ callback của `GetProcessExtendedInfos`.
+unsafe fn collect_frames(
+    infos: &ICoreWebView2ProcessExtendedInfoCollection,
+    index: u32,
+    view_by_frame: &HashMap<u32, ViewId>,
+    found: &mut HashMap<ViewId, u32>,
+) -> windows::core::Result<()> {
+    // SAFETY: gọi COM trên luồng UI, theo điều kiện của hàm.
+    unsafe {
+        let info = infos.GetValueAtIndex(index)?;
+        let process = info.ProcessInfo()?;
+        let mut kind = COREWEBVIEW2_PROCESS_KIND::default();
+        process.Kind(&mut kind)?;
+        if kind != COREWEBVIEW2_PROCESS_KIND_RENDERER {
+            return Ok(());
+        }
+        let mut pid = 0;
+        process.ProcessId(&mut pid)?;
+        let Ok(pid) = u32::try_from(pid) else {
+            return Ok(());
+        };
+        // Iterator không tự giữ tập hợp của nó: tập hợp phải sống tới hết vòng lặp, nếu
+        // không WebView2 đọc bộ nhớ đã giải phóng và trình duyệt sập.
+        let collection = info.AssociatedFrameInfos()?;
+        let frames = collection.GetIterator()?;
+        let mut has_current = BOOL::default();
+        frames.HasCurrent(&mut has_current)?;
+        while has_current.as_bool() {
+            let mut frame = 0;
+            frames
+                .GetCurrent()?
+                .cast::<ICoreWebView2FrameInfo2>()?
+                .FrameId(&mut frame)?;
+            if let Some(view) = view_by_frame.get(&frame) {
+                found.insert(*view, pid);
+            }
+            frames.MoveNext(&mut has_current)?;
+        }
+    }
+    Ok(())
+}
+
 /// Hỏi WebView2 tiến trình nào đang vẽ khung chính của từng view.
 fn request_process_ids(
     views: &HashMap<ViewId, WebView>,
@@ -429,25 +475,8 @@ fn request_process_ids(
                     let mut count = 0;
                     infos.Count(&mut count)?;
                     for index in 0..count {
-                        let info = infos.GetValueAtIndex(index)?;
-                        let mut pid = 0;
-                        info.ProcessInfo()?.ProcessId(&mut pid)?;
-                        let frames = info.AssociatedFrameInfos()?.GetIterator()?;
-                        let mut has_current = BOOL::default();
-                        frames.HasCurrent(&mut has_current)?;
-                        while has_current.as_bool() {
-                            let mut frame = 0;
-                            frames
-                                .GetCurrent()?
-                                .cast::<ICoreWebView2FrameInfo2>()?
-                                .FrameId(&mut frame)?;
-                            if let (Some(view), Ok(pid)) =
-                                (view_by_frame.get(&frame), u32::try_from(pid))
-                            {
-                                found.insert(*view, pid);
-                            }
-                            frames.MoveNext(&mut has_current)?;
-                        }
+                        // Một tiến trình trả lỗi thì chỉ bỏ qua tiến trình đó.
+                        let _ = collect_frames(&infos, index, &view_by_frame, &mut found);
                     }
                     *processes.borrow_mut() = found;
                     Ok(())
