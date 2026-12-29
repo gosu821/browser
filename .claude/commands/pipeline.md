@@ -12,6 +12,6 @@ Thực hiện yêu cầu trên theo quy trình trong @AGENTS.md. Chạy tuần t
 4. Gọi `tester` chạy các lệnh kiểm tra trong `CLAUDE.md`. Còn lỗi thì chuyển tối đa 25 dòng log cho `editor`; sau 2 vòng sửa mà vẫn lỗi thì dừng và báo người dùng.
 5. Gọi `reviewer` rà `git diff`. Reviewer yêu cầu sửa thì quay lại bước 3.
 
-Subagent không thấy cuộc trò chuyện này, nên mỗi lần gọi phải kèm mục tiêu, toạ độ và ràng buộc. Khi xong, báo kết quả kiểm tra thật và những gì chưa kiểm tra được.
+Subagent không thấy cuộc trò chuyện này, nên mỗi lần gọi phải kèm đúng 4 mục ở phần 3 của `AGENTS.md`: Thinking, Goal, Targets, Constraints. Khi xong, báo kết quả kiểm tra thật và những gì chưa kiểm tra được.
 
 Nếu yêu cầu ở trên để trống, hãy hỏi người dùng muốn làm gì.
