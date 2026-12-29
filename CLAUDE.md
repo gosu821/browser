@@ -6,8 +6,6 @@ Trình duyệt web viết bằng Rust, ưu tiên ít RAM và chuyển dữ liệ
 
 @AGENTS.md
 
-Đánh giá quy mô tác vụ theo "Routing Gate" trong `AGENTS.md` rồi mới gọi subagent trong `.claude/agents/`: việc nhỏ xử lý trực tiếp hoặc `editor` → `tester`; việc vừa thêm `searcher`; việc lớn, phức tạp, liên quan bảo mật hoặc `/pipeline <yêu cầu>` chạy đủ `searcher` → `planner` → `editor` → `tester` → `reviewer`.
-
 ## Cấu trúc workspace
 
 | Crate | Nội dung |
@@ -26,6 +24,8 @@ Trình duyệt web viết bằng Rust, ưu tiên ít RAM và chuyển dữ liệ
 - Không tìm cách vượt App-Bound Encryption (dữ liệu `v20`) của Chrome; hướng người dùng sang nhập từ tệp.
 
 ## Kiểm tra
+
+`bash scripts/check.sh` chạy cả bốn lệnh dưới đây và chỉ in phần cần đọc:
 
 ```bash
 cargo fmt --all --check

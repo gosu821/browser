@@ -1,31 +1,24 @@
-# AGENTS.md — Subagent & Thinking Orchestration Rules
+# AGENTS.md — Điều phối subagent
 
-## 1. Ma trận Phân luồng & Mức Thinking (Effort Gate)
-Chỉ sử dụng 3 mức suy nghĩ `low`, `medium`, `high` tương ứng với độ khó công việc. **Cấm dùng mức `max` (hoặc từ khoá `ultrathink`)** ở cả Agent chính lẫn mọi Subagent.
+Mục tiêu: ít token, nhanh. Mỗi subagent khởi động lạnh và tự đọc lại ngữ cảnh, nên chỉ gọi khi nó rẻ hơn tự làm.
 
-- **Tier 1 — Nhẹ / Dễ (`Thinking: low`):**
-  - *Phạm vi:* 1–2 files, sửa typo, đổi tên biến, chỉnh UI/config đơn giản, fix bug đã rõ dòng lỗi.
-  - *Luồng:* Agent chính xử lý trực tiếp ở mức `low` hoặc gọi `@editor` (`low`) -> `@tester` (`low`).
-- **Tier 2 — Vừa / Tiêu chuẩn (`Thinking: medium`):**
-  - *Phạm vi:* 3–5 files, thêm API/component chuẩn, xử lý CRUD, refactor cục bộ, viết unit test.
-  - *Luồng:* `@searcher` (`low`) -> `@editor` (`medium`) -> `@tester` (`low`).
-- **Tier 3 — Nặng / Khó (`Thinking: high`, hoặc lệnh `/pipeline`):**
-  - *Phạm vi:* >5 files, thiết kế kiến trúc đa tầng, bất đồng bộ/race condition, tối ưu thuật toán/DB, di trú schema, bảo mật.
-  - *Luồng:* `@searcher` (`low`) -> `@planner` (`high`) -> `@editor` (`medium` hoặc `high` cho logic lõi) -> `@tester` (`low`) -> `@reviewer` (`high` cho bảo mật/kiến trúc, `medium` cho thay đổi thường).
+## 1. Effort Gate
+Chỉ dùng `low`, `medium`, `high`. Cấm `max` và `ultrathink`. Xét theo rủi ro trước, số file sau; khớp nhiều tầng thì lấy tầng cao nhất.
 
-## 2. Quy trình 5 bước chuẩn (Tier 3 / `/pipeline`)
-1. `@searcher` (`haiku`, `effort: low`): Quét nhanh repo, trả toạ độ `file:line_start-line_end` và chữ ký hàm.
-2. `@planner` (`opus`, `effort: high`, read-only): Đọc theo toạ độ từ `@searcher` (ưu tiên `offset`/`limit`), xuất kế hoạch dưới 25 dòng và gắn nhãn độ khó (`low`/`medium`/`high`) cho từng bước sửa code. Không vượt lên `max`.
-3. `@editor` (`sonnet`, `effort: medium` mặc định): Sửa code bám sát kế hoạch. Hạ xuống `low` cho bước sửa cơ học; nâng lên `high` cho bước có thuật toán/concurrency phức tạp.
-4. `@tester` (`haiku`, `effort: low`): Chạy test/lint/build dừng sớm. Nếu lỗi, trích tối đa 25 dòng log lỗi cho `@editor`. **Circuit Breaker:** Tối đa 2 vòng sửa lại; nếu vẫn lỗi, dừng và báo cáo người dùng.
-5. `@reviewer` (`sonnet`, `effort: medium`/`high`, read-only): Chạy `git diff` kiểm tra hồi quy, edge-case và bảo mật.
+- **Tier 3 (nặng):** đụng `unsafe`/FFI (`platform_*.rs`, `cef_backend/`), giải mã dữ liệu Chrome, kho khóa, ẩn danh, lược đồ SQLite, bất đồng bộ/race, workflow phát hành; hoặc sửa hơn 5 file; hoặc `/pipeline`.
+  `searcher` → `planner` → `editor` → `tester` → `reviewer`.
+- **Tier 2 (vừa):** đụng từ 2 crate trở lên, hoặc 3–5 file.
+  `searcher` (bỏ nếu đã biết vị trí) → `editor` → `scripts/check.sh`.
+- **Tier 1 (nhẹ):** 1–2 file trong một crate, lỗi rõ chỗ.
+  Agent chính tự sửa rồi chạy `scripts/check.sh`, không gọi subagent.
 
-## 3. Quy tắc chống rò rỉ Token (Context & Thinking Hygiene)
-- **Strict Payload:** Khi gọi subagent, CHỈ truyền 4 mục ngắn gọn:
-  1. `Thinking`: `low` | `medium` | `high` (không dùng `max`)
-  2. `Goal`: 1–2 câu mục tiêu cụ thể
-  3. `Targets`: danh sách `file:line`
-  4. `Constraints`: ràng buộc hoặc trích đoạn kế hoạch cần thiết
-  *(Cấm copy lịch sử chat của người dùng hoặc chèn từ khoá `ultrathink` vào prompt).*
-- **File Handoff (Task lớn):** Nếu kế hoạch dài trên 25 dòng, lưu vào `.claude/tmp/plan.md` và chỉ truyền đường dẫn file cho `@editor` và `@reviewer`.
-- Phản hồi kết quả cuối cùng cho người dùng bằng tiếng Việt ngắn gọn, rõ ràng.
+Chỉ sửa tài liệu hoặc cấu hình agent thì là Tier 1 dù mấy file, và không cần `check.sh`.
+
+## 2. Luật khi gọi subagent
+- Prompt chỉ gồm: `Goal` (1–2 câu), `Targets` (`file:dòng`, bỏ trống nếu chưa biết), `Constraints` (ràng buộc hoặc đoạn kế hoạch cần thiết). Không chép lịch sử trò chuyện.
+- Effort cố định theo frontmatter của từng agent; viết "Thinking: high" trong prompt không làm đổi effort.
+- Việc độc lập thì gọi song song.
+- Kế hoạch dài trên 25 dòng: lưu `.claude/tmp/plan.md`, chỉ truyền đường dẫn.
+- Kiểm tra lỗi thì sửa tối đa 2 vòng; vẫn lỗi thì dừng và báo người dùng. Reviewer cũng chỉ trả về sửa tối đa 2 lần.
+- `tester` và `check.sh` chỉ kiểm được Linux. Mã riêng cho Windows/macOS phải qua workflow mới coi là đã kiểm.
+- Trả lời người dùng bằng tiếng Việt, ngắn gọn.
